@@ -10,15 +10,19 @@ export class HubError extends Error {
   }
 }
 
+// Au-delà de ce délai, l'appel au hub est abandonné : une partie ne reste jamais bloquée.
+const HUB_TIMEOUT_MS = Number(process.env.HUB_TIMEOUT_MS ?? 10000);
+
 async function call(path, init) {
-  let res;
+  let res, body;
   try {
-    res = await fetch(`${HUB_URL}${path}`, init);
+    res = await fetch(`${HUB_URL}${path}`, { ...init, signal: AbortSignal.timeout(HUB_TIMEOUT_MS) });
+    body = await res.json().catch(() => null);
   } catch {
-    throw new HubError(0, null);           // hub injoignable
+    throw new HubError(0, null);           // hub injoignable ou trop lent
   }
-  const body = await res.json().catch(() => null);
   if (!res.ok) throw new HubError(res.status, body);
+  if (body === null || typeof body !== 'object') throw new HubError(502, null);   // réponse illisible
   return body;
 }
 
