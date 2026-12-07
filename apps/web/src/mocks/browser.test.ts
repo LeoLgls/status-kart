@@ -6,8 +6,8 @@ vi.mock('msw/browser', () => ({ setupWorker: () => ({}) }));
 const { mockedOperations } = await import('./browser');
 
 describe('mocks opération par opération', () => {
-  it('sans réglage, les quatre opérations sont simulées', () => {
-    expect(mockedOperations(undefined)).toEqual(['getSession', 'startRun', 'answerQuestion', 'finishRun']);
+  it('sans réglage, les sept opérations sont simulées', () => {
+    expect(mockedOperations(undefined)).toEqual(['getSession', 'startRun', 'answerQuestion', 'finishRun', 'pauseRun', 'listRuns', 'resumeRun']);
   });
 
   it('une liste ne garde que ces opérations', () => {
