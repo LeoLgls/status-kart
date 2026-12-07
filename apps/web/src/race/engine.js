@@ -480,6 +480,10 @@ export function createRace(canvas, sprites, { lanes, onCount, onTick, onLane, on
     if (spinT > 0) spinT -= dt;
     speed = accelerate(speed, targetSpeed(cfg, combo, boostT > 0, spinT > 0), dt);
     position += speed * dt;
+    if (q && !q.verdict && position + PLAYER_Z >= q.itemSeg * SEG) {
+      position = q.itemSeg * SEG - PLAYER_Z;
+      speed = 0;
+    }
     levelTime += dt;
     onTick?.(Math.round(speed / 30), levelTime);
     if (position + PLAYER_Z >= trackEnd) { state = 'finish'; onFinish?.(Math.round(levelTime * 1000)); }
