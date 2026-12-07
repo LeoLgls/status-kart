@@ -20,7 +20,7 @@ const hub = createServer((req, res) => {
     const response = queuedScoreResponses.shift() ?? { statusCode: 201, body: { accepted: true, xpGained: 120 } };
     const send = () => {
       res.statusCode = response.statusCode;
-      res.end(JSON.stringify(response.body));
+      res.end(response.raw ?? JSON.stringify(response.body));
     };
     if (scoreDelayMs) setTimeout(send, scoreDelayMs);
     else send();
@@ -38,6 +38,7 @@ before(async () => {
   await new Promise((r) => hub.listen(0, r));
   process.env.HUB_URL = `http://127.0.0.1:${hub.address().port}`;
   process.env.FSQ_GAME_KEY = 'cle-de-test';
+  process.env.HUB_TIMEOUT_MS = '500';
   const { default: app } = await import('../src/app.js');   // après HUB_URL : hub.js le lit au chargement
   back = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   base = `http://127.0.0.1:${back.address().port}`;
@@ -148,4 +149,33 @@ test('une partie n’est marquée terminée que si le hub accepte le score', asy
   const accepted = await call('POST', `/api/runs/${run.runId}/finish`);
   assert.equal(accepted.status, 200);
   assert.equal((await accepted.json()).sentToHub, true);
+});
+
+test('une réponse vide du hub donne 502 HUB_UNAVAILABLE et la partie reste finissable', async () => {
+  const run = await (await call('POST', '/api/runs', { level: 1 })).json();
+  for (const q of run.questions) {
+    await call('POST', `/api/runs/${run.runId}/answers`, { questionId: q.id, lane: 0 });
+  }
+  queuedScoreResponses.push({ statusCode: 201, body: null, raw: '' });
+  const failed = await call('POST', `/api/runs/${run.runId}/finish`);
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).error.code, 'HUB_UNAVAILABLE');
+  const retry = await call('POST', `/api/runs/${run.runId}/finish`);
+  assert.equal(retry.status, 200);
+});
+
+test('un hub qui ne répond pas libère la partie après le délai', async () => {
+  const run = await (await call('POST', '/api/runs', { level: 1 })).json();
+  for (const q of run.questions) {
+    await call('POST', `/api/runs/${run.runId}/answers`, { questionId: q.id, lane: 0 });
+  }
+  scoreDelayMs = 2000;
+  try {
+    const slow = await call('POST', `/api/runs/${run.runId}/finish`);
+    assert.equal(slow.status, 502);
+  } finally {
+    scoreDelayMs = 0;
+  }
+  const retry = await call('POST', `/api/runs/${run.runId}/finish`);
+  assert.equal(retry.status, 200);
 });
