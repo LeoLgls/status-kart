@@ -445,6 +445,7 @@ export function createRace(canvas, sprites, { lanes, onCount, onTick, onLane, on
   }
 
   function update(dt) {
+    if (state === 'paused') return;          // partie en pause : plus rien ne bouge
     clock += dt;
     shake = Math.max(0, shake - dt * 1.6);
     if (state === 'countdown') {
@@ -513,9 +514,12 @@ export function createRace(canvas, sprites, { lanes, onCount, onTick, onLane, on
   onCount?.(String(Math.ceil(COUNTDOWN_S - 0.5)));
   raf = requestAnimationFrame(frame);
 
+  let before = 'race';
   return {
     verdict,
     move,
+    pause() { if (state !== 'paused') { before = state; state = 'paused'; } },
+    unpause() { if (state === 'paused') state = before; },
     destroy() { cancelAnimationFrame(raf); window.removeEventListener('keydown', onKey); },
   };
 }

@@ -9,14 +9,18 @@ type Props = Omit<RaceEvents, 'lanes'> & {
   verdicts: (number | null)[];
 };
 
-// Le parent peut changer de couloir (boutons tactiles) avec ref.current.move(-1 | 1).
-export const Race = forwardRef<Pick<RaceHandle, 'move'>, Props>(function Race({ lanes, verdicts, ...events }, ref) {
+// Le parent pilote la course avec ref.current : move(-1 | 1) (boutons tactiles), pause() et unpause().
+export const Race = forwardRef<Pick<RaceHandle, 'move' | 'pause' | 'unpause'>, Props>(function Race({ lanes, verdicts, resume, ...events }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const race = useRef<RaceHandle | null>(null);
   const handlers = useRef(events);
   handlers.current = events;
 
-  useImperativeHandle(ref, () => ({ move: (d) => race.current?.move(d) }), []);
+  useImperativeHandle(ref, () => ({
+    move: (d) => race.current?.move(d),
+    pause: () => race.current?.pause(),
+    unpause: () => race.current?.unpause(),
+  }), []);
 
   useEffect(() => {
     let stopped = false;
@@ -24,6 +28,7 @@ export const Race = forwardRef<Pick<RaceHandle, 'move'>, Props>(function Race({ 
       if (stopped || !canvas.current) return;
       race.current = createRace(canvas.current, sprites, {
         lanes,
+        resume,
         onCount: (label) => handlers.current.onCount?.(label),
         onTick: (kmh, s) => handlers.current.onTick?.(kmh, s),
         onLane: (lane) => handlers.current.onLane?.(lane),
