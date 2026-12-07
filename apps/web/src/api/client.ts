@@ -7,6 +7,9 @@ export type Run = components['schemas']['Run'];
 export type Verdict = components['schemas']['Verdict'];
 export type RunResult = components['schemas']['RunResult'];
 export type ApiError = components['schemas']['Error'];
+export type RunSummary = components['schemas']['RunSummary'];
+export type ResumedRun = components['schemas']['ResumedRun'];
+export type AnsweredQuestion = components['schemas']['AnsweredQuestion'];
 
 // Le fsq_token est lu une fois dans l'URL puis retiré de la barre d'adresse.
 function readToken(): string | null {
