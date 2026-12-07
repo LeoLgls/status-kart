@@ -13,6 +13,7 @@ const app = express();
 app.use(express.json());
 
 const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
+const finishingRuns = new Set();
 
 // Le manifeste doit respecter le schéma du hub : on refuse de démarrer sinon.
 const manifestErrors = validateManifest();
@@ -84,24 +85,34 @@ app.post('/api/runs/:runId/answers', requireToken, (req, res) => {
 });
 
 // POST /api/runs/:runId/finish (finishRun) : score calculé ici, puis envoyé au hub
-app.post('/api/runs/:runId/finish', requireToken, async (req, res) => {
+app.post('/api/runs/:runId/finish', requireToken, async (req, res, next) => {
   const run = findRun(req, res);
   if (!run) return;
+  const { runId } = req.params;
   const missing = run.questions.length - run.answers.length;
-  if (run.finished || missing > 0) {
-    return fail(res, 409, 'RUN_NOT_FINISHABLE', run.finished ? 'Ce niveau est déjà terminé' : `Il reste ${missing} questions sans réponse`);
+  if (run.finished || finishingRuns.has(runId) || missing > 0) {
+    return fail(res, 409, 'RUN_NOT_FINISHABLE', run.finished || finishingRuns.has(runId)
+      ? 'Ce niveau est déjà terminé ou en cours de finalisation'
+      : `Il reste ${missing} questions sans réponse`);
   }
   const timeMs = Date.now() - run.startedAt;
   const correctCount = run.questions.filter((q) => run.answers
     .some((answer) => answer.questionId === q.id && answer.lane === q.answer)).length;
   const score = scoreFor(run.level, timeMs);
+  finishingRuns.add(runId);
   try {
-    const hub = await postScore(run.token, { level: run.level, score, durationMs: timeMs });
-    finishRun(req.params.runId);
-    run.finished = true;
+    let hub;
+    try {
+      hub = await postScore(run.token, { level: run.level, score, durationMs: timeMs });
+    } catch (err) {
+      return hubFailure(res, err);
+    }
+    if (hub.accepted) finishRun(runId);
     res.json({ level: run.level, correctCount, total: run.questions.length, timeMs, score, xpGained: hub.xpGained, sentToHub: hub.accepted });
   } catch (err) {
-    hubFailure(res, err);
+    next(err);
+  } finally {
+    finishingRuns.delete(runId);
   }
 });
 
