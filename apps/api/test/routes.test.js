@@ -83,7 +83,7 @@ test('un niveau complet : questions sans réponses, 409 au double envoi, score e
   const res = await call('POST', `/api/runs/${run.runId}/finish`);
   assert.equal(res.status, 200);
   const result = await res.json();
-  assert.ok(result.score >= 0 && result.score <= 10000);
+  assert.ok(result.score >= 0 && result.score <= 1000);
   assert.equal(result.sentToHub, true);
 
   const score = sent.find((r) => r.path === '/api/v1/scores');

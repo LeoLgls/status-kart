@@ -58,7 +58,7 @@ export const handlersByOperation = {
     if (scenario === 'hub-indisponible') return error(502, 'HUB_UNAVAILABLE', 'Le hub ne répond pas, réessaie dans un instant');
     const correctCount = QUESTIONS.filter((q) => answered.get(q.id) === q.answer).length;
     const timeMs = 58200 + (6 - correctCount) * 2960;
-    const score = Math.round(10000 * (76000 - timeMs) / (76000 - 58200));
+    const score = Math.round(1000 * (76000 - timeMs) / (76000 - 58200));
     return HttpResponse.json<S['RunResult']>({ level: 1, correctCount, total: 6, timeMs, score, xpGained: Math.round(score * 0.012), sentToHub: true });
   }),
 };

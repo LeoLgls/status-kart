@@ -11,10 +11,10 @@ Pas d'accélérateur ni de frein : seules les réponses changent la vitesse.
 
 ## Score
 
-Chaque niveau rapporte de 0 à 10 000 selon le temps :
+Chaque niveau rapporte de 0 à 1 000 selon le temps :
 
 ```
-score = 10 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)
+score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)
 ```
 
 Le jeu simule les deux temps de référence au début du niveau, avec la physique de la course :
@@ -31,4 +31,4 @@ calculer le score. Le front appelle `finishRun` dès que le kart passe la ligne.
 Dans un niveau, les questions sont toutes à la même distance. Une erreur en début de niveau coûte
 plus cher qu'à la fin, car le turbo est perdu plus tôt.
 
-**scoreMax : 10 000**, car le hub reçoit un score par niveau.
+**scoreMax : 1 000**, déclaré au hub à l'enregistrement du jeu (un score par niveau).

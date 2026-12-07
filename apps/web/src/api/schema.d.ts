@@ -80,8 +80,8 @@ export interface paths {
         /**
          * Terminer le niveau
          * @description Le back calcule le score avec ses propres corrections et le temps qu'il a mesuré :
-         *     `score = 10 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
-         *     borné entre 0 et 10 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
+         *     `score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
+         *     borné entre 0 et 1 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
          *     Écran de résultats : temps, bons couloirs, score, XP gagnée.
          */
         post: operations["finishRun"];

@@ -23,7 +23,7 @@ MSW du niveau 1 côté Node (`msw/node`, environnement `jsdom`).
 | Course | démarre un niveau de six questions à trois couloirs, sans les réponses | `POST /api/runs` → 201, 6 questions, 3 couloirs, pas de champ `answer` |
 | Course | refuse un niveau envoyé en texte | `POST /api/runs` avec `level: "1"` → 422 `VALIDATION_ERROR` |
 | Course | corrige un couloir puis refuse une deuxième réponse | 1re réponse correcte, 2e → 409 `ALREADY_ANSWERED` |
-| Résultats | renvoie un score entre 0 et 10 000 | `POST /api/runs/{runId}/finish` → `0 ≤ score ≤ 10000`, `total = 6` |
+| Résultats | renvoie un score entre 0 et 1 000 | `POST /api/runs/{runId}/finish` → `0 ≤ score ≤ 1000`, `total = 6` |
 
 ## Résultats
 
@@ -44,7 +44,7 @@ Environnement : Windows, Node v24.22.1, Vitest 3.2.7, Vite 6.4.5.
      ✓ refuse un niveau envoyé en texte (422 VALIDATION_ERROR) 3ms
      ✓ corrige un couloir puis refuse une deuxième réponse (409 ALREADY_ANSWERED) 12ms
    ✓ écran résultats (1)
-     ✓ renvoie un score entre 0 et 10 000  527ms
+     ✓ renvoie un score entre 0 et 1 000  527ms
 
  Test Files  1 passed (1)
       Tests  5 passed (5)
