@@ -1,0 +1,137 @@
+// Écran course : les questions de startRun sur les barrières, answerQuestion quand le couloir se
+// verrouille, puis boost ou carapace selon le verdict du back. Vitesse et chrono sont écrits
+// directement dans le DOM à chaque image (onTick), sans re-rendre React.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Run, Verdict } from '../api/client';
+import { useAnswer } from '../api/queries';
+import { Race } from '../race/Race';
+import { TURBO_MAX, TURBO_STEP, VERDICT_S } from '../race/engine';
+import { ErrorBox } from './ErrorBox';
+import type { Miss } from './Resultats';
+import './course.css';
+
+type Toast = { kind: 'good' | 'bad'; big: string; small: string };
+const ARROWS = ['◀ GAUCHE', '▲ CENTRE', 'DROITE ▶'];
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+type Props = {
+  run: Run;
+  onArrive: () => void;               // passage de la ligne : finishRun part tout de suite
+  onDone: (misses: Miss[]) => void;   // après la bannière « ARRIVEE ! »
+};
+
+export function Course({ run, onArrive, onDone }: Props) {
+  const answer = useAnswer();
+  const lanes = useMemo(() => run.questions.map((q) => q.lanes), [run]);
+  const [verdicts, setVerdicts] = useState<(Verdict | null)[]>(() => run.questions.map(() => null));
+  const [current, setCurrent] = useState<number | null>(null);
+  const [panelOff, setPanelOff] = useState(true);
+  const [lane, setLane] = useState(1);
+  const [locked, setLocked] = useState<number | null>(null);    // couloir verrouillé de la barrière en cours
+  const [settled, setSettled] = useState<boolean | null>(null); // verdict joué : bon couloir ou non
+  const [combo, setCombo] = useState(0);
+  const [count, setCount] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [finished, setFinished] = useState(false);
+  const [failed, setFailed] = useState<{ index: number; lane: number } | null>(null);
+  const misses = useRef<Miss[]>([]);
+  const speedEl = useRef<HTMLSpanElement>(null);
+  const timeEl = useRef<HTMLSpanElement>(null);
+  const race = useRef<{ move: (d: -1 | 1) => void }>(null);
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
+
+  function send(index: number, chosen: number) {
+    setFailed(null);
+    answer.mutate({ runId: run.runId, questionId: run.questions[index].id, lane: chosen }, {
+      onSuccess: (v) => setVerdicts((all) => all.map((x, i) => (i === index ? v : x))),
+      onError: () => setFailed({ index, lane: chosen }),
+    });
+  }
+
+  function resolve(i: number, ok: boolean, newCombo: number, lost: number) {
+    const v = verdicts[i];
+    setSettled(ok);
+    setCombo(newCombo);
+    if (v) {
+      const name = `${v.code} ${v.name}`;
+      setToast(ok
+        ? { kind: 'good', big: 'BOOST !', small: `${name} : ${v.explanation}` }
+        : { kind: 'bad', big: lost ? `CARAPACE ! TURBO -${lost}` : 'CARAPACE !', small: `Il fallait ${name} : ${v.explanation}` });
+      if (!ok) misses.current.push({ code: v.code, situation: run.questions[i].situation });
+    }
+    later(() => setToast(null), VERDICT_S * 1000);
+    if (i === run.questions.length - 1) later(() => setPanelOff(true), VERDICT_S * 1000);
+  }
+
+  const q = current === null ? null : run.questions[current];
+  const v = current === null ? null : verdicts[current];
+  const turbo = Math.min(combo, TURBO_MAX);
+  const lockline = settled === null
+    ? (locked === null ? 'CHOISIS TON COULOIR AVANT LA BARRIERE' : 'COULOIR VERROUILLE')
+    : (settled ? 'BON COULOIR' : `LE BON CODE : ${v?.code ?? ''}`);
+
+  return (
+    <main className="wrap">
+      <div className="bar"><span><kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> pour changer de couloir</span></div>
+      <div className="game">
+        <div className="stage">
+          <Race
+            ref={race}
+            lanes={lanes}
+            verdicts={useMemo(() => verdicts.map((x) => x?.correctLane ?? null), [verdicts])}
+            onCount={setCount}
+            onTick={(kmh, s) => {
+              if (speedEl.current) speedEl.current.textContent = String(kmh);
+              if (timeEl.current) timeEl.current.textContent = fmtTime(s);
+            }}
+            onLane={setLane}
+            onQuestion={(i) => { setCurrent(i); setPanelOff(false); setLocked(null); setSettled(null); }}
+            onLock={(i, l) => { setLocked(l); send(i, l); }}
+            onResolve={resolve}
+            onFinish={() => {
+              setFinished(true); setPanelOff(true);
+              onArrive();
+              later(() => onDone(misses.current), 2500);
+            }}
+          />
+          <div className="hud l">
+            <div className={`turbo${turbo === TURBO_MAX ? ' full' : ''}`}>
+              TURBO{Array.from({ length: TURBO_MAX }, (_, k) => <i key={k} className={k < turbo ? 'on' : ''} />)}
+            </div>
+            <div className="combo">{combo > 0 ? `+${Math.round(TURBO_STEP * 100 * turbo)} % · COMBO ${combo}` : ' '}</div>
+          </div>
+          <div className="hud r">
+            <div>NIV <span className="k">1</span> · Q <span className="k">{current === null ? 0 : current + 1}/{run.questions.length}</span></div>
+            <div><span className="k" ref={speedEl}>0</span> KM/H</div>
+            <div>TEMPS <span className="k" ref={timeEl}>0:00.0</span></div>
+          </div>
+          <div className={`toast ${toast ? `show ${toast.kind}` : ''}`}>
+            <div className="big">{toast?.big}</div>
+            {toast && <div className="small">{toast.small}</div>}
+          </div>
+          {count && <div className="count">{count}</div>}
+          {finished && <div className="finish">ARRIVEE !</div>}
+        </div>
+        <div className={`qpanel${panelOff ? ' off' : ''}${locked !== null ? ' locked' : ''}`} aria-live="polite">
+          <p className="scenario">{q?.situation ?? ' '}</p>
+          <div className="chips">
+            {(q?.lanes ?? ['—', '—', '—']).map((code, i) => {
+              const cls = settled === null
+                ? (i === (locked ?? lane) ? ' sel' : '')
+                : (i === v?.correctLane ? ' ok' : i === locked && !settled ? ' ko' : '');
+              return <div key={i} className={`chip${cls}`}><span className="arr">{ARROWS[i]}</span><span>{code}</span></div>;
+            })}
+          </div>
+          <div className="lockline">{lockline}</div>
+        </div>
+      </div>
+      <ErrorBox error={failed && answer.error} onRetry={failed ? () => send(failed.index, failed.lane) : undefined} />
+      <div className="pad">
+        <button aria-label="Couloir de gauche" onClick={() => race.current?.move(-1)}>◀</button>
+        <button aria-label="Couloir de droite" onClick={() => race.current?.move(1)}>▶</button>
+      </div>
+    </main>
+  );
+}
