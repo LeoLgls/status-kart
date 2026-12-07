@@ -25,6 +25,12 @@ MSW du niveau 1 côté Node (`msw/node`, environnement `jsdom`).
 | Course | corrige un couloir puis refuse une deuxième réponse | 1re réponse correcte, 2e → 409 `ALREADY_ANSWERED` |
 | Résultats | renvoie un score entre 0 et 1 000 | `POST /api/runs/{runId}/finish` → `0 ≤ score ≤ 1000`, `total = 6` |
 
+Les tests de l'écran titre couvrent `VITE_PAUSE`, l'affichage des sauvegardes et les erreurs.
+Les tests de pause vérifient l'isolation des parties simulées, l'expiration et l'invalidation du cache
+après pause ou reprise. Le bouton de reprise sera raccordé à l'application dans la partie suivante.
+Les sauvegardes MSW restent en mémoire de la page : elles disparaissent au rechargement. Si `startRun`
+n'est pas simulé, le mock initialise une partie externe sans ses réponses ni son temps antérieurs.
+
 ## Résultats
 
 ### 2026-10-30 — branche `test/web-premiers-tests`

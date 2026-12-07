@@ -5,13 +5,21 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Titre } from './Titre';
 
-const mocks = vi.hoisted(() => ({ saves: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({
+  saves: [] as unknown[],
+  savesError: null as unknown,
+  refetch: vi.fn(),
+  usePausedRuns: vi.fn(),
+}));
 
 vi.mock('../api/queries', () => ({
   isApiError: () => false,
   useSession: () => ({ data: { playerId: 'p_42', pseudo: 'Neo', level: 7 }, isPending: false, error: null }),
   useStartRun: () => ({ mutate: vi.fn(), isPending: false, error: null }),
-  usePausedRuns: () => ({ data: mocks.saves }),
+  usePausedRuns: (enabled: boolean) => {
+    mocks.usePausedRuns(enabled);
+    return { data: mocks.saves, error: mocks.savesError, refetch: mocks.refetch };
+  },
 }));
 
 const save = {
@@ -19,7 +27,14 @@ const save = {
   pausedAt: '2026-12-07T13:10:00Z', expiresAt: '2026-12-08T13:10:00Z',
 };
 
-afterEach(() => { mocks.saves = []; document.body.innerHTML = ''; vi.unstubAllEnvs(); });
+afterEach(() => {
+  mocks.saves = [];
+  mocks.savesError = null;
+  mocks.refetch.mockReset();
+  mocks.usePausedRuns.mockReset();
+  document.body.innerHTML = '';
+  vi.unstubAllEnvs();
+});
 
 const render = (props: Parameters<typeof Titre>[0]) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -35,6 +50,7 @@ describe('écran titre', () => {
     vi.stubEnv('VITE_PAUSE', '1');
     const { container, root } = render({ onStart: vi.fn(), onResume: vi.fn() });
     expect(container.textContent).not.toContain('PARTIES EN PAUSE');
+    expect(mocks.usePausedRuns).toHaveBeenLastCalledWith(true);
     act(() => root.unmount());
   });
 
@@ -42,6 +58,7 @@ describe('écran titre', () => {
     mocks.saves = [save];
     const { container, root } = render({ onStart: vi.fn(), onResume: vi.fn() });
     expect(container.textContent).not.toContain('PARTIES EN PAUSE');
+    expect(mocks.usePausedRuns).toHaveBeenLastCalledWith(false);
     act(() => root.unmount());
   });
 
@@ -52,8 +69,29 @@ describe('écran titre', () => {
     const { container, root } = render({ onStart: vi.fn(), onResume });
     expect(container.textContent).toContain('PARTIES EN PAUSE');
     expect(container.textContent).toContain('barrière 3/6');
+    expect(container.textContent).toContain('29 s');
+    expect(container.textContent).toContain('expire');
     act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'REPRENDRE')!.click());
     expect(onResume).toHaveBeenCalledWith('r_7f3a9c');
+    act(() => root.unmount());
+  });
+
+  it('ne propose pas la reprise sans onResume', () => {
+    vi.stubEnv('VITE_PAUSE', '1');
+    mocks.saves = [save];
+    const { container, root } = render({ onStart: vi.fn() });
+    expect(container.textContent).toContain('PARTIES EN PAUSE');
+    expect(container.textContent).not.toContain('REPRENDRE');
+    act(() => root.unmount());
+  });
+
+  it('affiche une erreur de chargement des sauvegardes et permet de réessayer', () => {
+    vi.stubEnv('VITE_PAUSE', '1');
+    mocks.savesError = new Error('offline');
+    const { container, root } = render({ onStart: vi.fn() });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Le serveur ne répond pas.');
+    act(() => container.querySelector<HTMLButtonElement>('[role="alert"] button')?.click());
+    expect(mocks.refetch).toHaveBeenCalledOnce();
     act(() => root.unmount());
   });
 });

@@ -50,6 +50,7 @@ export function Titre({ onStart, onResume, resuming, resumeError }: Props) {
           </section>
         )}
         <ErrorBox error={session.error ?? start.error ?? resumeError} />
+        {withPause && <ErrorBox error={saves.error} onRetry={() => { void saves.refetch(); }} />}
         {session.data && (
           <button className="start" onClick={() => start.mutate(1, { onSuccess: onStart })} disabled={start.isPending}>
             JOUER
