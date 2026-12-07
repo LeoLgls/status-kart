@@ -1,6 +1,6 @@
 // État serveur : chaque opération du contrat passe par le cache de TanStack Query (ADR 0003).
 // Rien de l'API ne va dans un store global.
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type ApiError } from './client';
 
 // openapi-fetch renvoie { data, error } : on lève l'erreur du contrat pour que TanStack la range dans `error`.
@@ -36,3 +36,29 @@ export const useAnswer = () => useMutation({
 export const useFinish = () => useMutation({
   mutationFn: async (runId: string) => unwrap(await api.POST('/api/runs/{runId}/finish', { params: { path: { runId } } })),
 });
+
+// listRuns : les parties en pause du joueur (sauvegardes de moins de 24 h), tous appareils.
+export const usePausedRuns = (enabled = true) => useQuery({
+  queryKey: ['runs', 'paused'],
+  queryFn: async () => unwrap(await api.GET('/api/runs', { params: { query: { status: 'paused' } } })),
+  enabled,
+  retry: false,
+});
+
+// pauseRun : sauvegarde la partie côté serveur ; la liste des parties en pause est relue ensuite.
+export const usePauseRun = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (runId: string) => unwrap(await api.POST('/api/runs/{runId}/pause', { params: { path: { runId } } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['runs'] }),
+  });
+};
+
+// resumeRun : la partie, les réponses déjà corrigées et le temps déjà joué.
+export const useResumeRun = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (runId: string) => unwrap(await api.POST('/api/runs/{runId}/resume', { params: { path: { runId } } })),
+    onSettled: () => client.invalidateQueries({ queryKey: ['runs'] }),
+  });
+};
