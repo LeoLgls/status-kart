@@ -13,7 +13,7 @@ info:
     2. `GET /api/session` : le back vérifie le jeton auprès du hub et renvoie le joueur.
     3. `POST /api/runs` : le back tire les six questions du niveau, **sans les réponses**.
     4. `POST /api/runs/{runId}/answers` à chaque barrière : le back corrige le couloir choisi.
-    5. `POST /api/runs/{runId}/finish` à l'arrivée : le back calcule le score (0 à 10 000) à partir
+    5. `POST /api/runs/{runId}/finish` à l'arrivée : le back calcule le score (0 à 1 000) à partir
        de ses propres corrections et du temps qu'il a mesuré, puis l'envoie au hub.
 
     ## Règles
@@ -128,8 +128,8 @@ paths:
       summary: Terminer le niveau
       description: |
         Le back calcule le score avec ses propres corrections et le temps qu'il a mesuré :
-        `score = 10 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
-        borné entre 0 et 10 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
+        `score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
+        borné entre 0 et 1 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
         Écran de résultats : temps, bons couloirs, score, XP gagnée.
       security:
         - fsqToken: []
@@ -144,13 +144,13 @@ paths:
               examples:
                 sansFaute:
                   summary: Six bons couloirs
-                  value: { level: 1, correctCount: 6, total: 6, timeMs: 58200, score: 10000, xpGained: 120, sentToHub: true }
+                  value: { level: 1, correctCount: 6, total: 6, timeMs: 58200, score: 1000, xpGained: 120, sentToHub: true }
                 avecErreurs:
                   summary: Deux carapaces
-                  value: { level: 1, correctCount: 4, total: 6, timeMs: 66100, score: 5562, xpGained: 67, sentToHub: true }
+                  value: { level: 1, correctCount: 4, total: 6, timeMs: 66100, score: 556, xpGained: 67, sentToHub: true }
                 bacASable:
                   summary: Jeton de bac à sable (score enregistré, pas d'XP)
-                  value: { level: 1, correctCount: 5, total: 6, timeMs: 61800, score: 7978, xpGained: 0, sentToHub: true }
+                  value: { level: 1, correctCount: 5, total: 6, timeMs: 61800, score: 798, xpGained: 0, sentToHub: true }
         "401": { $ref: "#/components/responses/InvalidToken" }
         "404": { $ref: "#/components/responses/RunNotFound" }
         "409": { $ref: "#/components/responses/RunNotFinishable" }
@@ -231,7 +231,7 @@ components:
         correctCount: { type: integer, minimum: 0, maximum: 6 }
         total: { type: integer, minimum: 6, maximum: 6 }
         timeMs: { type: integer, minimum: 0, description: Temps mesuré par le back }
-        score: { type: integer, minimum: 0, maximum: 10000 }
+        score: { type: integer, minimum: 0, maximum: 1000 }
         xpGained: { type: integer, minimum: 0, description: XP renvoyée par le hub }
         sentToHub: { type: boolean, description: Le hub a bien accepté le score }
     Error:

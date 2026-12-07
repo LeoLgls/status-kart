@@ -52,14 +52,14 @@ describe('écran course', () => {
 });
 
 describe('écran résultats', () => {
-  it('renvoie un score entre 0 et 10 000', async () => {
+  it('renvoie un score entre 0 et 1 000', async () => {
     const { data: run } = await api.POST('/api/runs', { body: { level: 1 } });
     for (const q of run!.questions) {
       await api.POST('/api/runs/{runId}/answers', { params: { path: { runId: run!.runId } }, body: { questionId: q.id, lane: 0 } });
     }
     const { data } = await api.POST('/api/runs/{runId}/finish', { params: { path: { runId: run!.runId } } });
     expect(data?.score).toBeGreaterThanOrEqual(0);
-    expect(data?.score).toBeLessThanOrEqual(10000);
+    expect(data?.score).toBeLessThanOrEqual(1000);
     expect(data?.total).toBe(6);
   });
 });

@@ -25,11 +25,14 @@ export const LEVELS = {
 // Le chrono du back part à startRun, donc avant le compte à rebours du front (3, 2, 1, GO : 3,5 s).
 export const COUNTDOWN_MS = 3500;
 
-// Score de 0 à 10 000 selon le temps mesuré par le back, compte à rebours retiré.
+// Score maximum d'un niveau : le scoreMax déclaré au hub pour status-kart.
+export const SCORE_MAX = 1000;
+
+// Score de 0 à 1 000 selon le temps mesuré par le back, compte à rebours retiré.
 export const scoreFor = (level, timeMs) => {
   const { perfectMs, allWrongMs } = LEVELS[level];
   const ratio = (allWrongMs - (timeMs - COUNTDOWN_MS)) / (allWrongMs - perfectMs);
-  return Math.round(10000 * Math.max(0, Math.min(1, ratio)));
+  return Math.round(SCORE_MAX * Math.max(0, Math.min(1, ratio)));
 };
 
 export const shuffle = (arr) => {

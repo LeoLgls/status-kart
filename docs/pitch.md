@@ -28,13 +28,13 @@ mauvais codes ressemblent davantage au bon.
 
 ## Score
 
-Le score d'un niveau dépend du temps mis pour le finir, entre 0 et 10 000 :
+Le score d'un niveau dépend du temps mis pour le finir, entre 0 et 1 000 :
 
 ```
-score = 10 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)
+score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)
 ```
 
-Six bonnes réponses donnent 10 000, six erreurs donnent 0. À la fin de chaque niveau, le back
+Six bonnes réponses donnent 1 000, six erreurs donnent 0. À la fin de chaque niveau, le back
 envoie le score au hub.
 
-**scoreMax : 10 000** (par niveau)
+**scoreMax : 1 000** (par niveau)
