@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { getMe, postScore, HubError } from './hub.js';
 import { LEVELS, NAMES, scoreFor, shuffle } from './questions.js';
 import { manifest, validateManifest } from './manifest.js';
+import { finishRun, getRun, saveAnswer, saveRun } from './database.js';
 
 const app = express();
 app.use(express.json());
@@ -31,9 +32,6 @@ const hubFailure = (res, err) => {
   return fail(res, 502, 'HUB_UNAVAILABLE', 'Le hub ne répond pas, réessaie dans un instant');
 };
 
-// Niveaux en cours (en mémoire pour l'instant ; SQLite ensuite, cf. ADR 0001).
-const runs = new Map();
-
 // GET /api/session (getSession)
 app.get('/api/session', requireToken, async (req, res) => {
   try {
@@ -56,7 +54,7 @@ app.post('/api/runs', requireToken, (req, res) => {
     const lanes = shuffle([q.a, ...q.o]);
     return { id: `q_${i + 1}`, situation: q.s, lanes, answer: lanes.indexOf(q.a), code: q.a, explanation: q.e };
   });
-  runs.set(runId, { token: req.token, level, startedAt: Date.now(), questions, answers: new Map(), finished: false });
+  saveRun({ runId, token: req.token, level, startedAt: Date.now(), questions });
   res.status(201).json({
     runId, level, circuit: cfg.circuit,
     questions: questions.map(({ id, situation, lanes }) => ({ id, situation, lanes })),
@@ -64,8 +62,8 @@ app.post('/api/runs', requireToken, (req, res) => {
 });
 
 const findRun = (req, res) => {
-  const run = runs.get(req.params.runId);
-  if (!run || run.token !== req.token) { fail(res, 404, 'RUN_NOT_FOUND', 'Aucun niveau en cours avec cet identifiant'); return null; }
+  const run = getRun(req.params.runId, req.token);
+  if (!run) { fail(res, 404, 'RUN_NOT_FOUND', 'Aucun niveau en cours avec cet identifiant'); return null; }
   return run;
 };
 
@@ -78,8 +76,10 @@ app.post('/api/runs/:runId/answers', requireToken, (req, res) => {
   if (!q || !Number.isInteger(lane) || lane < 0 || lane > 2 || Object.keys(rest).length) {
     return fail(res, 422, 'VALIDATION_ERROR', 'questionId connu et lane entier entre 0 et 2 attendus');
   }
-  if (run.answers.has(questionId)) return fail(res, 409, 'ALREADY_ANSWERED', `La question ${questionId} a déjà été corrigée`);
-  run.answers.set(questionId, lane);
+  if (run.answers.some((answer) => answer.questionId === questionId)) {
+    return fail(res, 409, 'ALREADY_ANSWERED', `La question ${questionId} a déjà été corrigée`);
+  }
+  saveAnswer(req.params.runId, questionId, lane);
   res.json({ correct: lane === q.answer, correctLane: q.answer, code: q.code, name: NAMES[q.code], explanation: q.explanation });
 });
 
@@ -87,15 +87,17 @@ app.post('/api/runs/:runId/answers', requireToken, (req, res) => {
 app.post('/api/runs/:runId/finish', requireToken, async (req, res) => {
   const run = findRun(req, res);
   if (!run) return;
-  const missing = run.questions.length - run.answers.size;
+  const missing = run.questions.length - run.answers.length;
   if (run.finished || missing > 0) {
     return fail(res, 409, 'RUN_NOT_FINISHABLE', run.finished ? 'Ce niveau est déjà terminé' : `Il reste ${missing} questions sans réponse`);
   }
   const timeMs = Date.now() - run.startedAt;
-  const correctCount = run.questions.filter((q) => run.answers.get(q.id) === q.answer).length;
+  const correctCount = run.questions.filter((q) => run.answers
+    .some((answer) => answer.questionId === q.id && answer.lane === q.answer)).length;
   const score = scoreFor(run.level, timeMs);
   try {
     const hub = await postScore(run.token, { level: run.level, score, durationMs: timeMs });
+    finishRun(req.params.runId);
     run.finished = true;
     res.json({ level: run.level, correctCount, total: run.questions.length, timeMs, score, xpGained: hub.xpGained, sentToHub: hub.accepted });
   } catch (err) {
