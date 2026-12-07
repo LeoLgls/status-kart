@@ -32,7 +32,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Lister les parties du joueur
+         * @description Les parties du joueur (identifié par le hub), tous appareils confondus. Avec `status=paused`,
+         *     seulement les sauvegardes encore valides (moins de 24 h).
+         *     Écran titre : la liste « Parties en pause » avec, pour chacune, l'avancement et l'heure d'expiration.
+         */
+        get: operations["listRuns"];
         put?: never;
         /**
          * Démarrer un niveau
@@ -68,6 +74,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{runId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mettre une partie en pause
+         * @description Sauvegarde l'état de la partie côté serveur (questions, réponses déjà données, temps de jeu).
+         *     Le chrono du back s'arrête. La sauvegarde expire 24 h après la pause.
+         *     Écran de course : bouton « Pause », puis retour à l'écran titre.
+         */
+        post: operations["pauseRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{runId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reprendre une partie en pause
+         * @description Remet la partie en cours, depuis n'importe quel appareil du même joueur. Renvoie les questions,
+         *     les réponses déjà corrigées et le temps déjà joué : le front repart à la barrière suivante.
+         *     Le chrono du back repart.
+         */
+        post: operations["resumeRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{runId}/finish": {
         parameters: {
             query?: never;
@@ -79,7 +129,8 @@ export interface paths {
         put?: never;
         /**
          * Terminer le niveau
-         * @description Le back calcule le score avec ses propres corrections et le temps qu'il a mesuré :
+         * @description Le back calcule le score avec ses propres corrections et le temps de jeu qu'il a mesuré
+         *     (les pauses ne comptent pas) :
          *     `score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
          *     borné entre 0 et 1 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
          *     Écran de résultats : temps, bons couloirs, score, XP gagnée.
@@ -112,11 +163,46 @@ export interface components {
             /** @description Les codes des couloirs gauche, centre et droite (un seul est juste) */
             lanes: string[];
         };
+        /**
+         * @description État d'une partie : en cours, en pause, terminée
+         * @enum {string}
+         */
+        RunStatus: "in_progress" | "paused" | "finished";
         Run: {
             runId: string;
             level: number;
             circuit: string;
+            status?: components["schemas"]["RunStatus"];
             questions: components["schemas"]["Question"][];
+        };
+        /** @description Une partie sans ses questions, pour la liste des parties en pause */
+        RunSummary: {
+            runId: string;
+            level: number;
+            circuit: string;
+            status: components["schemas"]["RunStatus"];
+            /** @description Barrières déjà passées */
+            answeredCount: number;
+            total: number;
+            /** @description Temps de jeu déjà mesuré par le back */
+            elapsedMs: number;
+            /** Format: date-time */
+            pausedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description pausedAt + 24 h ; null si la partie n'est pas en pause
+             */
+            expiresAt?: string | null;
+        };
+        AnsweredQuestion: {
+            questionId: string;
+            lane: number;
+            verdict: components["schemas"]["Verdict"];
+        };
+        /** @description La partie reprise, avec ce qui a déjà été joué */
+        ResumedRun: components["schemas"]["Run"] & {
+            answers: components["schemas"]["AnsweredQuestion"][];
+            elapsedMs: number;
         };
         AnswerRequest: {
             questionId: string;
@@ -147,7 +233,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "INVALID_TOKEN" | "VALIDATION_ERROR" | "RUN_NOT_FOUND" | "ALREADY_ANSWERED" | "RUN_NOT_FINISHABLE" | "HUB_UNAVAILABLE";
+                code: "INVALID_TOKEN" | "VALIDATION_ERROR" | "RUN_NOT_FOUND" | "ALREADY_ANSWERED" | "RUN_NOT_FINISHABLE" | "HUB_UNAVAILABLE" | "RUN_PAUSED" | "RUN_NOT_PAUSABLE" | "RUN_NOT_RESUMABLE" | "RUN_EXPIRED";
                 message: string;
             };
         };
@@ -187,7 +273,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Ce niveau en cours n'existe pas ou n'appartient pas à ce joueur */
+        /** @description Cette partie n'existe pas ou n'appartient pas à ce joueur (playerId du hub) */
         RunNotFound: {
             headers: {
                 [name: string]: unknown;
@@ -198,40 +284,6 @@ export interface components {
                  *       "error": {
                  *         "code": "RUN_NOT_FOUND",
                  *         "message": "Aucun niveau en cours avec cet identifiant"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description Cette question a déjà reçu une réponse */
-        AlreadyAnswered: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                /**
-                 * @example {
-                 *       "error": {
-                 *         "code": "ALREADY_ANSWERED",
-                 *         "message": "La question q_4 a déjà été corrigée"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description Toutes les questions n'ont pas reçu de réponse, ou le niveau est déjà terminé */
-        RunNotFinishable: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                /**
-                 * @example {
-                 *       "error": {
-                 *         "code": "RUN_NOT_FINISHABLE",
-                 *         "message": "Il reste 2 questions sans réponse"
                  *       }
                  *     }
                  */
@@ -292,6 +344,47 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidToken"];
+            502: components["responses"]["HubUnavailable"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                /** @description Filtrer sur un état */
+                status?: components["schemas"]["RunStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Les parties du joueur, la plus récente d'abord */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "runId": "r_7f3a9c",
+                     *         "level": 1,
+                     *         "circuit": "PRAIRIE",
+                     *         "status": "paused",
+                     *         "answeredCount": 3,
+                     *         "total": 6,
+                     *         "elapsedMs": 29400,
+                     *         "pausedAt": "2026-12-07T13:10:00Z",
+                     *         "expiresAt": "2026-12-08T13:10:00Z"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+            401: components["responses"]["InvalidToken"];
+            422: components["responses"]["ValidationError"];
             502: components["responses"]["HubUnavailable"];
         };
     };
@@ -422,8 +515,130 @@ export interface operations {
             };
             401: components["responses"]["InvalidToken"];
             404: components["responses"]["RunNotFound"];
-            409: components["responses"]["AlreadyAnswered"];
+            /** @description Question déjà corrigée (`ALREADY_ANSWERED`) ou partie en pause (`RUN_PAUSED`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationError"];
+        };
+    };
+    pauseRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du niveau en cours, renvoyé par `startRun`. */
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Partie en pause */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "runId": "r_7f3a9c",
+                     *       "level": 1,
+                     *       "circuit": "PRAIRIE",
+                     *       "status": "paused",
+                     *       "answeredCount": 3,
+                     *       "total": 6,
+                     *       "elapsedMs": 29400,
+                     *       "pausedAt": "2026-12-07T13:10:00Z",
+                     *       "expiresAt": "2026-12-08T13:10:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RunSummary"];
+                };
+            };
+            401: components["responses"]["InvalidToken"];
+            404: components["responses"]["RunNotFound"];
+            /** @description La partie est déjà en pause ou terminée */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "RUN_NOT_PAUSABLE",
+                     *         "message": "Cette partie est déjà terminée"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du niveau en cours, renvoyé par `startRun`. */
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Partie reprise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumedRun"];
+                };
+            };
+            401: components["responses"]["InvalidToken"];
+            404: components["responses"]["RunNotFound"];
+            /** @description La partie n'est pas en pause (en cours ou terminée) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "RUN_NOT_RESUMABLE",
+                     *         "message": "Cette partie est terminée, elle ne peut pas être reprise"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description La sauvegarde a plus de 24 h */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "RUN_EXPIRED",
+                     *         "message": "Cette sauvegarde a expiré (24 h)"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     finishRun: {
@@ -449,7 +664,15 @@ export interface operations {
             };
             401: components["responses"]["InvalidToken"];
             404: components["responses"]["RunNotFound"];
-            409: components["responses"]["RunNotFinishable"];
+            /** @description Questions sans réponse, partie déjà terminée (`RUN_NOT_FINISHABLE`) ou en pause (`RUN_PAUSED`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             502: components["responses"]["HubUnavailable"];
         };
     };

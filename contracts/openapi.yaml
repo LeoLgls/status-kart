@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Status Kart — contrat front / back
-  version: 0.1.0
+  version: 0.2.0
   summary: Ce que le front de Status Kart demande à son back pour jouer un niveau.
   description: |
     Contrat entre le front et le back du jeu. Le hub n'y apparaît pas : seul le back lui parle
@@ -15,6 +15,15 @@ info:
     4. `POST /api/runs/{runId}/answers` à chaque barrière : le back corrige le couloir choisi.
     5. `POST /api/runs/{runId}/finish` à l'arrivée : le back calcule le score (0 à 1 000) à partir
        de ses propres corrections et du temps qu'il a mesuré, puis l'envoie au hub.
+
+    ## Pause et reprise (v0.2)
+    Une partie a un état : `in_progress`, `paused` ou `finished`.
+    - `POST /api/runs/{runId}/pause` sauvegarde la partie côté serveur ; la sauvegarde expire 24 h après.
+    - `GET /api/runs?status=paused` liste les parties en pause du joueur, sur n'importe quel appareil :
+      une partie appartient au **joueur** (`playerId` renvoyé par le hub), pas au jeton.
+    - `POST /api/runs/{runId}/resume` reprend la partie là où elle s'était arrêtée.
+    - Le temps en pause ne compte pas : le back ne mesure que le temps de jeu.
+    - Le score n'est envoyé au hub qu'à `finishRun`, sans changement du contrat d'intégration v1.
 
     ## Règles
     - Le front ne connaît jamais la bonne réponse avant d'avoir répondu : il ne peut pas tricher.
@@ -51,6 +60,35 @@ paths:
         "401": { $ref: "#/components/responses/InvalidToken" }
         "502": { $ref: "#/components/responses/HubUnavailable" }
   /api/runs:
+    get:
+      tags: [Course]
+      operationId: listRuns
+      summary: Lister les parties du joueur
+      description: |
+        Les parties du joueur (identifié par le hub), tous appareils confondus. Avec `status=paused`,
+        seulement les sauvegardes encore valides (moins de 24 h).
+        Écran titre : la liste « Parties en pause » avec, pour chacune, l'avancement et l'heure d'expiration.
+      security:
+        - fsqToken: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filtrer sur un état
+          schema: { $ref: "#/components/schemas/RunStatus" }
+      responses:
+        "200":
+          description: Les parties du joueur, la plus récente d'abord
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RunSummary" }
+              example:
+                - { runId: "r_7f3a9c", level: 1, circuit: "PRAIRIE", status: "paused", answeredCount: 3, total: 6, elapsedMs: 29400, pausedAt: "2026-12-07T13:10:00Z", expiresAt: "2026-12-08T13:10:00Z" }
+        "401": { $ref: "#/components/responses/InvalidToken" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "502": { $ref: "#/components/responses/HubUnavailable" }
     post:
       tags: [Course]
       operationId: startRun
@@ -119,15 +157,86 @@ paths:
                   value: { correct: false, correctLane: 1, code: "401", name: "Unauthorized", explanation: "il faut s'authentifier d'abord." }
         "401": { $ref: "#/components/responses/InvalidToken" }
         "404": { $ref: "#/components/responses/RunNotFound" }
-        "409": { $ref: "#/components/responses/AlreadyAnswered" }
+        "409":
+          description: Question déjà corrigée (`ALREADY_ANSWERED`) ou partie en pause (`RUN_PAUSED`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                dejaCorrigee:
+                  value: { error: { code: ALREADY_ANSWERED, message: "La question q_4 a déjà été corrigée" } }
+                enPause:
+                  value: { error: { code: RUN_PAUSED, message: "Cette partie est en pause : reprends-la d'abord" } }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /api/runs/{runId}/pause:
+    post:
+      tags: [Course]
+      operationId: pauseRun
+      summary: Mettre une partie en pause
+      description: |
+        Sauvegarde l'état de la partie côté serveur (questions, réponses déjà données, temps de jeu).
+        Le chrono du back s'arrête. La sauvegarde expire 24 h après la pause.
+        Écran de course : bouton « Pause », puis retour à l'écran titre.
+      security:
+        - fsqToken: []
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: Partie en pause
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunSummary" }
+              example: { runId: "r_7f3a9c", level: 1, circuit: "PRAIRIE", status: "paused", answeredCount: 3, total: 6, elapsedMs: 29400, pausedAt: "2026-12-07T13:10:00Z", expiresAt: "2026-12-08T13:10:00Z" }
+        "401": { $ref: "#/components/responses/InvalidToken" }
+        "404": { $ref: "#/components/responses/RunNotFound" }
+        "409":
+          description: La partie est déjà en pause ou terminée
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: RUN_NOT_PAUSABLE, message: "Cette partie est déjà terminée" } }
+  /api/runs/{runId}/resume:
+    post:
+      tags: [Course]
+      operationId: resumeRun
+      summary: Reprendre une partie en pause
+      description: |
+        Remet la partie en cours, depuis n'importe quel appareil du même joueur. Renvoie les questions,
+        les réponses déjà corrigées et le temps déjà joué : le front repart à la barrière suivante.
+        Le chrono du back repart.
+      security:
+        - fsqToken: []
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: Partie reprise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResumedRun" }
+        "401": { $ref: "#/components/responses/InvalidToken" }
+        "404": { $ref: "#/components/responses/RunNotFound" }
+        "409":
+          description: La partie n'est pas en pause (en cours ou terminée)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: RUN_NOT_RESUMABLE, message: "Cette partie est terminée, elle ne peut pas être reprise" } }
+        "410":
+          description: La sauvegarde a plus de 24 h
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: RUN_EXPIRED, message: "Cette sauvegarde a expiré (24 h)" } }
   /api/runs/{runId}/finish:
     post:
       tags: [Course]
       operationId: finishRun
       summary: Terminer le niveau
       description: |
-        Le back calcule le score avec ses propres corrections et le temps qu'il a mesuré :
+        Le back calcule le score avec ses propres corrections et le temps de jeu qu'il a mesuré
+        (les pauses ne comptent pas) :
         `score = 1 000 × (temps tout faux − temps du joueur) / (temps tout faux − temps parfait)`,
         borné entre 0 et 1 000. Il l'envoie ensuite au hub (`POST /api/v1/scores`).
         Écran de résultats : temps, bons couloirs, score, XP gagnée.
@@ -153,7 +262,16 @@ paths:
                   value: { level: 1, correctCount: 5, total: 6, timeMs: 61800, score: 798, xpGained: 0, sentToHub: true }
         "401": { $ref: "#/components/responses/InvalidToken" }
         "404": { $ref: "#/components/responses/RunNotFound" }
-        "409": { $ref: "#/components/responses/RunNotFinishable" }
+        "409":
+          description: Questions sans réponse, partie déjà terminée (`RUN_NOT_FINISHABLE`) ou en pause (`RUN_PAUSED`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                incomplete:
+                  value: { error: { code: RUN_NOT_FINISHABLE, message: "Il reste 2 questions sans réponse" } }
+                enPause:
+                  value: { error: { code: RUN_PAUSED, message: "Cette partie est en pause : reprends-la d'abord" } }
         "502": { $ref: "#/components/responses/HubUnavailable" }
 components:
   securitySchemes:
@@ -195,6 +313,10 @@ components:
           minItems: 3
           maxItems: 3
           items: { type: string, pattern: "^[1-5][0-9]{2}$" }
+    RunStatus:
+      type: string
+      enum: [in_progress, paused, finished]
+      description: "État d'une partie : en cours, en pause, terminée"
     Run:
       type: object
       required: [runId, level, circuit, questions]
@@ -202,11 +324,45 @@ components:
         runId: { type: string, pattern: "^r_[0-9a-f]{6}$" }
         level: { type: integer, minimum: 1, maximum: 4 }
         circuit: { type: string }
+        status: { $ref: "#/components/schemas/RunStatus" }
         questions:
           type: array
           minItems: 6
           maxItems: 6
           items: { $ref: "#/components/schemas/Question" }
+    RunSummary:
+      type: object
+      description: Une partie sans ses questions, pour la liste des parties en pause
+      required: [runId, level, circuit, status, answeredCount, total, elapsedMs]
+      properties:
+        runId: { type: string, pattern: "^r_[0-9a-f]{6}$" }
+        level: { type: integer, minimum: 1, maximum: 4 }
+        circuit: { type: string }
+        status: { $ref: "#/components/schemas/RunStatus" }
+        answeredCount: { type: integer, minimum: 0, maximum: 6, description: Barrières déjà passées }
+        total: { type: integer, minimum: 6, maximum: 6 }
+        elapsedMs: { type: integer, minimum: 0, description: Temps de jeu déjà mesuré par le back, pauses exclues }
+        pausedAt: { type: [string, "null"], format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time, description: "pausedAt + 24 h ; null si la partie n'est pas en pause" }
+    AnsweredQuestion:
+      type: object
+      required: [questionId, lane, verdict]
+      properties:
+        questionId: { type: string }
+        lane: { type: integer, minimum: 0, maximum: 2 }
+        verdict: { $ref: "#/components/schemas/Verdict" }
+    ResumedRun:
+      description: La partie reprise, avec ce qui a déjà été joué
+      allOf:
+        - $ref: "#/components/schemas/Run"
+        - type: object
+          required: [status, answers, elapsedMs]
+          properties:
+            answers:
+              type: array
+              maxItems: 6
+              items: { $ref: "#/components/schemas/AnsweredQuestion" }
+            elapsedMs: { type: integer, minimum: 0 }
     AnswerRequest:
       type: object
       required: [questionId, lane]
@@ -244,7 +400,7 @@ components:
           properties:
             code:
               type: string
-              enum: [INVALID_TOKEN, VALIDATION_ERROR, RUN_NOT_FOUND, ALREADY_ANSWERED, RUN_NOT_FINISHABLE, HUB_UNAVAILABLE]
+              enum: [INVALID_TOKEN, VALIDATION_ERROR, RUN_NOT_FOUND, ALREADY_ANSWERED, RUN_NOT_FINISHABLE, HUB_UNAVAILABLE, RUN_PAUSED, RUN_NOT_PAUSABLE, RUN_NOT_RESUMABLE, RUN_EXPIRED]
             message: { type: string }
   responses:
     InvalidToken:
@@ -260,23 +416,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { code: VALIDATION_ERROR, message: "lane : entier entre 0 et 2 attendu" } }
     RunNotFound:
-      description: Ce niveau en cours n'existe pas ou n'appartient pas à ce joueur
+      description: Cette partie n'existe pas ou n'appartient pas à ce joueur (playerId du hub)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { code: RUN_NOT_FOUND, message: "Aucun niveau en cours avec cet identifiant" } }
-    AlreadyAnswered:
-      description: Cette question a déjà reçu une réponse
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Error" }
-          example: { error: { code: ALREADY_ANSWERED, message: "La question q_4 a déjà été corrigée" } }
-    RunNotFinishable:
-      description: Toutes les questions n'ont pas reçu de réponse, ou le niveau est déjà terminé
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Error" }
-          example: { error: { code: RUN_NOT_FINISHABLE, message: "Il reste 2 questions sans réponse" } }
     HubUnavailable:
       description: Le hub n'a pas répondu ou a répondu une erreur inattendue
       content:
