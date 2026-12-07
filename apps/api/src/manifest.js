@@ -4,15 +4,10 @@ import { parse } from 'yaml';
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 
-export const manifest = {
-  id: 'status-kart',
-  name: 'Status Kart',
-  team: 'equipe-status-kart',
-  theme: 'codes de statut HTTP',
-  url: process.env.PUBLIC_URL ?? 'http://localhost:4000',
-  levels: 1,
-  contractVersion: '1.0',
-};
+// Le manifeste est un fichier JSON (apps/api/fsq-manifest.json). En production, PUBLIC_URL remplace
+// l'url locale par l'adresse publique du jeu.
+const file = JSON.parse(readFileSync(new URL('../fsq-manifest.json', import.meta.url), 'utf8'));
+export const manifest = { ...file, url: process.env.PUBLIC_URL ?? file.url };
 
 export function validateManifest(value = manifest) {
   const contract = parse(readFileSync(new URL('../../../contracts/integration-v1.yaml', import.meta.url), 'utf8'));
