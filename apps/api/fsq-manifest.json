@@ -1,0 +1,9 @@
+{
+  "id": "status-kart",
+  "name": "Status Kart",
+  "team": "equipe-status-kart",
+  "theme": "codes de statut HTTP",
+  "url": "http://localhost:4000/",
+  "levels": 1,
+  "contractVersion": "1.0"
+}
