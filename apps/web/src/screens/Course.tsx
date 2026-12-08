@@ -2,7 +2,7 @@
 // verrouille, puis boost ou carapace selon le verdict du back. Vitesse et chrono sont écrits
 // directement dans le DOM à chaque image (onTick), sans re-rendre React.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Run, Verdict } from '../api/client';
+import type { AnsweredQuestion, Run, Verdict } from '../api/client';
 import { useAnswer, usePauseRun } from '../api/queries';
 import { Race } from '../race/Race';
 import { TURBO_MAX, TURBO_STEP, VERDICT_S } from '../race/engine';
@@ -17,27 +17,40 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padS
 
 type Props = {
   run: Run;
+  resumed?: { answers: AnsweredQuestion[]; elapsedMs: number };   // partie reprise (resumeRun)
   onArrive: () => void;               // passage de la ligne : finishRun part tout de suite
   onDone: (misses: Miss[]) => void;   // après la bannière « ARRIVEE ! »
   onPaused: () => void;               // partie sauvegardée par pauseRun : retour à l'écran titre
 };
 
-export function Course({ run, onArrive, onDone, onPaused }: Props) {
+export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
   const answer = useAnswer();
   const pause = usePauseRun();
   const lanes = useMemo(() => run.questions.map((q) => q.lanes), [run]);
-  const [verdicts, setVerdicts] = useState<(Verdict | null)[]>(() => run.questions.map(() => null));
+  // Partie reprise : les verdicts déjà reçus, et le moteur repart à la barrière suivante.
+  const [verdicts, setVerdicts] = useState<(Verdict | null)[]>(() => run.questions.map((q) =>
+    resumed?.answers.find((a) => a.questionId === q.id)?.verdict ?? null));
+  const resume = useMemo(() => resumed && {
+    answered: resumed.answers.map((a) => ({ lane: a.lane, correctLane: a.verdict.correctLane })),
+    elapsedMs: resumed.elapsedMs,
+  }, [resumed]);
   const [current, setCurrent] = useState<number | null>(null);
   const [panelOff, setPanelOff] = useState(true);
   const [lane, setLane] = useState(1);
   const [locked, setLocked] = useState<number | null>(null);    // couloir verrouillé de la barrière en cours
   const [settled, setSettled] = useState<boolean | null>(null); // verdict joué : bon couloir ou non
-  const [combo, setCombo] = useState(0);
+  const [combo, setCombo] = useState(() => {
+    let n = 0;
+    for (const a of [...(resumed?.answers ?? [])].reverse()) { if (!a.verdict.correct) break; n++; }
+    return n;
+  });
   const [count, setCount] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState<{ index: number; lane: number } | null>(null);
-  const misses = useRef<Miss[]>([]);
+  const misses = useRef<Miss[]>((resumed?.answers ?? []).filter((a) => !a.verdict.correct).map((a) => ({
+    code: a.verdict.code, situation: run.questions.find((q) => q.id === a.questionId)?.situation ?? '',
+  })));
   const speedEl = useRef<HTMLSpanElement>(null);
   const timeEl = useRef<HTMLSpanElement>(null);
   const race = useRef<{ move: (d: -1 | 1) => void; pause: () => void; unpause: () => void }>(null);
@@ -96,6 +109,7 @@ export function Course({ run, onArrive, onDone, onPaused }: Props) {
           <Race
             ref={race}
             lanes={lanes}
+            resume={resume}
             verdicts={useMemo(() => verdicts.map((x) => x?.correctLane ?? null), [verdicts])}
             onCount={setCount}
             onTick={(kmh, s) => {
