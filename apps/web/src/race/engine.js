@@ -183,7 +183,7 @@ function buildGround(segments, trackEnd) {
  * lanes : les trois codes de chaque barrière. Les callbacks préviennent React ; verdict() lui
  * permet de répondre quand le back a corrigé la barrière.
  */
-export function createRace(canvas, sprites, { lanes, onCount, onTick, onLane, onQuestion, onLock, onResolve, onFinish }) {
+export function createRace(canvas, sprites, { lanes, resume, onCount, onTick, onLane, onQuestion, onLock, onResolve, onFinish }) {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
@@ -511,6 +511,23 @@ export function createRace(canvas, sprites, { lanes, onCount, onTick, onLane, on
     render();
     raf = requestAnimationFrame(frame);
   }
+  // Reprise d'une partie en pause : les barrières déjà passées gardent leur verdict, le kart repart
+  // juste avant la barrière suivante, avec le temps déjà joué et le turbo des bonnes réponses d'affilée.
+  if (resume) {
+    resume.answered.forEach(({ lane: chosen, correctLane }, i) => {
+      verdict(i, correctLane);
+      Object.assign(questions[i], { shown: true, locked: true, done: true, lane: chosen });
+    });
+    const k = resume.answered.length;
+    combo = 0;
+    for (let i = k - 1; i >= 0 && resume.answered[i].lane === resume.answered[i].correctLane; i--) combo++;
+    qIndex = k;
+    verdictAt = -Infinity;                   // la question suivante s'affiche tout de suite
+    levelTime = resume.elapsedMs / 1000;
+    const restart = k < questions.length ? questions[k].blockStart : questions[k - 1].itemSeg + 2;
+    position = Math.max(0, restart * SEG - PLAYER_Z);
+  }
+
   onCount?.(String(Math.ceil(COUNTDOWN_S - 0.5)));
   raf = requestAnimationFrame(frame);
 
