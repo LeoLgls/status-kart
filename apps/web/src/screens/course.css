@@ -78,4 +78,18 @@
 @media (prefers-reduced-motion: reduce) { .chip, .qpanel, .toast { transition: none; } .finish { animation: none; } }
 
 .bar { justify-content: space-between; }
-.bar .pause { padding: 10px 16px; font-size: 11px; }
+/* PAUSE : du texte du HUD, pas un bouton d'arcade. */
+.bar .pause, .bar .pause:hover:not(:disabled), .bar .pause:focus-visible, .bar .pause:active:not(:disabled) {
+  background: none; box-shadow: none; transform: none; padding: 4px 0;
+  font-size: 12px; color: var(--ink); text-shadow: 2px 2px 0 #000;
+}
+.bar .pause:hover:not(:disabled), .bar .pause:focus-visible { color: var(--gold); }
+
+/* Menu pause posé sur la course */
+.pausemenu { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; background: rgba(5, 6, 15, .6); border-radius: 10px; }
+.pausemenu .box {
+  width: min(90%, 440px); display: grid; gap: 22px; justify-items: stretch; text-align: center;
+  background: var(--panel); border: 2px solid var(--ink); border-radius: 8px; padding: 24px 24px 30px;
+}
+.pausemenu h2 { margin: 0; font-family: var(--font-pixel); font-size: clamp(14px, 2.4vw, 24px); color: var(--gold); text-shadow: 3px 3px 0 #b33; }
+.pausemenu p { margin: 0; color: var(--muted); font-size: 13px; }

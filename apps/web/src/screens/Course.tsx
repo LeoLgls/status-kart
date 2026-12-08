@@ -3,7 +3,7 @@
 // directement dans le DOM à chaque image (onTick), sans re-rendre React.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AnsweredQuestion, Run, Verdict } from '../api/client';
-import { useAnswer, usePauseRun } from '../api/queries';
+import { useAnswer, usePauseRun, useResumeRun } from '../api/queries';
 import { Race } from '../race/Race';
 import { TURBO_MAX, TURBO_STEP, VERDICT_S } from '../race/engine';
 import { pauseEnabled } from '../flags';
@@ -20,12 +20,13 @@ type Props = {
   resumed?: { answers: AnsweredQuestion[]; elapsedMs: number };   // partie reprise (resumeRun)
   onArrive: () => void;               // passage de la ligne : finishRun part tout de suite
   onDone: (misses: Miss[]) => void;   // après la bannière « ARRIVEE ! »
-  onPaused: () => void;               // partie sauvegardée par pauseRun : retour à l'écran titre
+  onPaused: () => void;               // « SAUVEGARDER ET QUITTER » : retour à l'écran titre
 };
 
 export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
   const answer = useAnswer();
   const pause = usePauseRun();
+  const resumeRun = useResumeRun();
   const lanes = useMemo(() => run.questions.map((q) => q.lanes), [run]);
   // Partie reprise : les verdicts déjà reçus, et le moteur repart à la barrière suivante.
   const [verdicts, setVerdicts] = useState<(Verdict | null)[]>(() => run.questions.map((q) =>
@@ -53,17 +54,27 @@ export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
   })));
   const speedEl = useRef<HTMLSpanElement>(null);
   const timeEl = useRef<HTMLSpanElement>(null);
-  const race = useRef<{ move: (d: -1 | 1) => void; pause: () => void; unpause: () => void }>(null);
+  const race = useRef<{ move: (d: -1 | 1) => void; pause: () => void; unpause: (opts?: { countdown?: boolean }) => void }>(null);
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
 
-  // Pause : le moteur s'arrête net, puis pauseRun sauvegarde la partie côté serveur.
+  // PAUSE ouvre le menu : le moteur s'arrête net et pauseRun arrête le chrono côté serveur.
+  // Dans le menu, CONTINUER relance la partie (resumeRun, puis décompte), SAUVEGARDER ET QUITTER
+  // ramène à l'écran titre : la partie y reste en pause.
   // Pas de pause entre le verrouillage et le verdict : la réponse est en route vers le back.
   const waitingVerdict = locked !== null && settled === null;
-  function doPause() {
+  const [menu, setMenu] = useState(false);
+  function openMenu() {
     race.current?.pause();
-    pause.mutate(run.runId, { onSuccess: onPaused, onError: () => race.current?.unpause() });
+    setMenu(true);
+    pause.mutate(run.runId);
+  }
+  function keepPlaying() {
+    if (!pause.isSuccess) { pause.reset(); setMenu(false); race.current?.unpause(); return; }
+    resumeRun.mutate(run.runId, {
+      onSuccess: () => { pause.reset(); setMenu(false); race.current?.unpause({ countdown: true }); },
+    });
   }
 
   function send(index: number, chosen: number) {
@@ -101,7 +112,7 @@ export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
       <div className="bar">
         <span><kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> pour changer de couloir</span>
         {pauseEnabled() && (
-          <button className="alt pause" onClick={doPause} disabled={finished || waitingVerdict || pause.isPending}>PAUSE</button>
+          <button className="pause" onClick={openMenu} disabled={finished || waitingVerdict || menu}>PAUSE</button>
         )}
       </div>
       <div className="game">
@@ -156,9 +167,19 @@ export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
           </div>
           <div className="lockline">{lockline}</div>
         </div>
+        {menu && (
+          <div className="pausemenu" role="dialog" aria-label="Pause">
+            <div className="box">
+              <h2>PAUSE</h2>
+              <button onClick={keepPlaying} disabled={pause.isPending || resumeRun.isPending}>CONTINUER</button>
+              <button className="alt" onClick={onPaused} disabled={!pause.isSuccess}>SAUVEGARDER ET QUITTER</button>
+              <p>La sauvegarde est gardée 24 h.</p>
+            </div>
+          </div>
+        )}
       </div>
       <ErrorBox error={failed && answer.error} onRetry={failed ? () => send(failed.index, failed.lane) : undefined} />
-      <ErrorBox error={pause.error} />
+      <ErrorBox error={pause.error ?? resumeRun.error} />
       <div className="pad">
         <button aria-label="Couloir de gauche" onClick={() => race.current?.move(-1)}>◀</button>
         <button aria-label="Couloir de droite" onClick={() => race.current?.move(1)}>▶</button>
