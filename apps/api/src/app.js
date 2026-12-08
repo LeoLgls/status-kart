@@ -167,6 +167,42 @@ app.post('/api/runs/:runId/pause', requireToken, requirePlayer, (req, res) => {
   res.json(summaryOf(saved));
 });
 
+// GET /api/runs (listRuns) : les parties du joueur, tous appareils ; status=paused garde les sauvegardes valides.
+app.get('/api/runs', requireToken, requirePlayer, (req, res) => {
+  const { status, ...rest } = req.query;
+  if (Object.keys(rest).length || (status !== undefined && !['in_progress', 'paused', 'finished'].includes(status))) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'status : in_progress, paused ou finished');
+  }
+  const runs = listRuns(req.playerId).filter((run) => (!status || run.status === status) && !isExpired(run));
+  res.json(runs.map(summaryOf));
+});
+
+// POST /api/runs/:runId/resume (resumeRun) : la partie repart là où elle s'était arrêtée.
+// Le chrono ne repart qu'après le compte à rebours du front.
+app.post('/api/runs/:runId/resume', requireToken, requirePlayer, (req, res) => {
+  const run = findRun(req, res);
+  if (!run) return;
+  if (run.status !== 'paused') {
+    return fail(res, 409, 'RUN_NOT_RESUMABLE', run.status === 'finished'
+      ? 'Cette partie est terminée, elle ne peut pas être reprise'
+      : "Cette partie n'est pas en pause");
+  }
+  if (isExpired(run)) return fail(res, 410, 'RUN_EXPIRED', 'Cette sauvegarde a expiré (24 h)');
+  resumeRun(run.runId, Date.now() + COUNTDOWN_MS);
+  log(run.runId, `reprise (v0.2) à la barrière ${run.answers.length + 1}, ${run.activeMs} ms déjà joués`);
+  const answers = run.answers.map(({ questionId, lane }) => {
+    const q = run.questions.find((x) => x.id === questionId);
+    return {
+      questionId, lane,
+      verdict: { correct: lane === q.answer, correctLane: q.answer, code: q.code, name: NAMES[q.code], explanation: q.explanation },
+    };
+  });
+  res.json({
+    runId: run.runId, level: run.level, circuit: LEVELS[run.level].circuit, status: 'in_progress',
+    questions: run.questions.map(({ id, situation, lanes }) => ({ id, situation, lanes })),
+    answers, elapsedMs: run.activeMs,
+  });
+});
 
 // Le build du front (apps/web/dist) est servi sur la même origine que /api : un seul service.
 // Toute autre URL en GET renvoie index.html, pour que le front gère ses propres écrans.
