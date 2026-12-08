@@ -16,7 +16,7 @@ course en canvas et les autres écrans.
 | Partie et ses 6 questions (`startRun`) | serveur | cache de requêtes |
 | Verdict d'une barrière (`answerQuestion`) | serveur | cache de requêtes |
 | Résultat du niveau (`finishRun`) | serveur | cache de requêtes |
-| `fsq_token` | URL | lu dans `?fsq_token=`, retiré de l'adresse, gardé en `sessionStorage` |
+| `fsq_token` | URL puis cookie | retiré de l'adresse, conservé dans un cookie `HttpOnly` côté back, jamais écrit en stockage navigateur |
 | Scénario de mock (`?scenario=`) | URL | lu au démarrage des mocks |
 | Son coupé, pilote choisi | globale | contexte React, gardé en `localStorage` |
 | Écran affiché (titre, course, fin) | locale | `useState` dans `App` |

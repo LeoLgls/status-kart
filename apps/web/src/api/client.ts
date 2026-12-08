@@ -11,17 +11,23 @@ export type RunSummary = components['schemas']['RunSummary'];
 export type ResumedRun = components['schemas']['ResumedRun'];
 export type AnsweredQuestion = components['schemas']['AnsweredQuestion'];
 
-// Le fsq_token est lu une fois dans l'URL puis retiré de la barre d'adresse.
-function readToken(): string | null {
-  const url = new URL(window.location.href);
+// Le fsq_token est retiré de l'URL dès le chargement et n'est jamais écrit en stockage navigateur.
+// En production, le back le déplace en cookie HttpOnly ; l'en-tête Bearer sert de repli en dev Vite.
+export function consumeUrlToken(
+  loc: Pick<Location, 'href'> = window.location,
+  hist: Pick<History, 'replaceState'> = window.history,
+): string | null {
+  const url = new URL(loc.href);
   const token = url.searchParams.get('fsq_token');
-  if (token) {
-    sessionStorage.setItem('fsq_token', token);
+  if (url.searchParams.has('fsq_token')) {
     url.searchParams.delete('fsq_token');
-    window.history.replaceState(null, '', url);
+    hist.replaceState(null, '', url);
   }
-  return token ?? sessionStorage.getItem('fsq_token');
+  return token;
 }
 
-const token = readToken();
-export const api = createClient<paths>({ headers: token ? { Authorization: `Bearer ${token}` } : {} });
+const token = consumeUrlToken();
+export const api = createClient<paths>({
+  credentials: 'same-origin',
+  headers: token ? { Authorization: `Bearer ${token}` } : {},
+});

@@ -8,10 +8,12 @@ du front, donc tout est sur la même origine.
 ## Trajet du fsq_token
 
 1. Le hub lance le jeu avec `?fsq_token=<JWT>` dans l'URL.
-2. Le front lit le jeton puis le retire de l'URL.
-3. Le front l'envoie au back dans l'en-tête `Authorization: Bearer`.
-4. Le back appelle `GET /api/v1/me` pour savoir qui joue.
-5. À la fin de chaque niveau, le back renvoie le jeton au hub avec le score.
+2. En production, le back pose un cookie `HttpOnly` et redirige vers l'URL sans jeton.
+3. En développement Vite, le front retire le jeton de l'URL et l'envoie en `Authorization: Bearer` ;
+   le back pose le cookie lors de `GET /api/session`.
+4. Les requêtes front utilisent le cookie de même origine ; le jeton n'est pas écrit dans
+   `sessionStorage` ni `localStorage`. La politique `no-referrer` empêche son envoi comme référent.
+5. Le back appelle `GET /api/v1/me` pour savoir qui joue et transmet le jeton au hub avec le score.
 
 Le jeton expire au bout de 2 h. Si le hub répond 401, le joueur doit relancer le jeu depuis le hub.
 
