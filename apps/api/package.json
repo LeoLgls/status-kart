@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "check:manifest": "node src/check-manifest.js",
     "demo": "node src/demo.js",
-    "typecheck": "node --check src/app.js && node --check src/server.js && node --check src/hub.js && node --check src/hub-simule.js && node --check src/manifest.js && node --check src/questions.js && node --check src/database.js",
+    "typecheck": "node --check src/app.js && node --check src/server.js && node --check src/hub.js && node --check src/hub-simule.js && node --check src/manifest.js && node --check src/questions.js && node --check src/database.js && node --check src/validation.js",
     "test": "node --test",
     "build": "node -e \"console.log('api : rien à compiler')\""
   },
@@ -18,7 +18,8 @@
     "ajv-formats": "^3.0.1",
     "better-sqlite3": "^13.2.0",
     "express": "^4.21.2",
-    "yaml": "^2.6.1"
+    "yaml": "^2.6.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@stoplight/prism-cli": "^5.12.0"

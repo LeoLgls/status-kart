@@ -133,10 +133,13 @@ export const resumeRun = (runId, restartAt) => db.prepare(`
   WHERE run_id = ? AND status = 'paused' AND finished = 0
 `).run(restartAt, runId).changes === 1;
 
-// Les parties d'un joueur, la plus récente d'abord.
-export const listRuns = (playerId) => db.prepare(`
-  SELECT run_id FROM runs WHERE player_id = ? ORDER BY COALESCE(paused_at, started_at) DESC
-`).all(playerId).map((row) => getRun(row.run_id));
+// Plafond de pagination : évite de renvoyer une liste non bornée sur GET /api/runs.
+export const MAX_LIST_RUNS = 50;
+
+// Les parties d'un joueur, la plus récente d'abord (borné à MAX_LIST_RUNS).
+export const listRuns = (playerId, limit = MAX_LIST_RUNS) => db.prepare(`
+  SELECT run_id FROM runs WHERE player_id = ? ORDER BY COALESCE(paused_at, started_at) DESC LIMIT ?
+`).all(playerId, Math.max(1, Math.min(limit, MAX_LIST_RUNS))).map((row) => getRun(row.run_id));
 
 export const saveAnswer = (runId, questionId, lane) => {
   db.prepare('INSERT INTO answers (run_id, question_id, lane) VALUES (?, ?, ?)')
