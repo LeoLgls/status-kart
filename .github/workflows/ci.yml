@@ -43,6 +43,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Aucune gameKey dans le bundle
+        run: '! grep -rE "fsq_[A-Za-z0-9_-]{30,}" dist'
 
   api:
     name: api
@@ -62,6 +64,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Aucune gameKey dans le bundle
+        run: '! grep -rE "fsq_[A-Za-z0-9_-]{30,}" dist'
 
   contract-tests:
     name: contract-tests
@@ -90,6 +94,7 @@ jobs:
           PORT: "4000"
           DATABASE_PATH: "/tmp/status-kart-contract.sqlite"
           WEB_DIST: "/tmp/status-kart-no-dist"
+          RATE_LIMIT_MAX: "10000"
         run: |
           node apps/api/src/hub-simule.js &
           HUB_PID=$!
