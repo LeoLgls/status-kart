@@ -37,7 +37,7 @@ export function Resultats({ finish, runId, circuit, misses, onReplay }: Props) {
               <ul className="misses">{misses.map((m, i) => <li key={i}><b>{m.code}</b> {m.situation}</li>)}</ul>
             </>
           )}
-          {r && <div className="btns"><button onClick={onReplay}>REJOUER</button></div>}
+          {r && <div className="btns"><button onClick={onReplay}>MENU</button></div>}
         </div>
       </div>
     </main>

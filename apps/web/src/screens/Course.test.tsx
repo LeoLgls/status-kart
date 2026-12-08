@@ -192,6 +192,9 @@ describe('écran course', () => {
     expect(mocks.events?.verdicts).toEqual([2, null]);
     expect(mocks.events?.resume).toEqual({ answered: [{ lane: 2, correctLane: 2 }], elapsedMs: 12000 });
     expect(container.textContent).toContain('COMBO 1');
+    // Dès le décompte, le HUD montre la barrière suivante et le temps déjà joué.
+    expect(container.textContent).toContain('Q 2/2');
+    expect(container.textContent).toContain('TEMPS 0:12.0');
     act(() => root.unmount());
   });
 });
