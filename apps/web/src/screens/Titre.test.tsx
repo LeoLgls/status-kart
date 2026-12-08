@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Écran titre : les parties en pause (listRuns) s'affichent et se reprennent.
+// Écran titre : SAUVEGARDES ouvre le menu des parties en pause (listRuns), qui se reprennent de là.
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,10 +46,10 @@ const render = (props: Parameters<typeof Titre>[0]) => {
 };
 
 describe('écran titre', () => {
-  it('sans partie en pause, la liste est masquée', () => {
+  it('sans partie en pause, pas de bouton SAUVEGARDES', () => {
     vi.stubEnv('VITE_PAUSE', '1');
     const { container, root } = render({ onStart: vi.fn(), onResume: vi.fn() });
-    expect(container.textContent).not.toContain('PARTIES EN PAUSE');
+    expect(container.textContent).not.toContain('SAUVEGARDES');
     expect(mocks.usePausedRuns).toHaveBeenLastCalledWith(true);
     act(() => root.unmount());
   });
@@ -57,22 +57,28 @@ describe('écran titre', () => {
   it("sans le flag VITE_PAUSE, l'écran titre reste celui d'avant", () => {
     mocks.saves = [save];
     const { container, root } = render({ onStart: vi.fn(), onResume: vi.fn() });
-    expect(container.textContent).not.toContain('PARTIES EN PAUSE');
+    expect(container.textContent).not.toContain('SAUVEGARDES');
     expect(mocks.usePausedRuns).toHaveBeenLastCalledWith(false);
     act(() => root.unmount());
   });
 
-  it('montre les parties en pause et reprend celle choisie', () => {
+  it('ouvre le menu des sauvegardes et reprend celle choisie', () => {
     vi.stubEnv('VITE_PAUSE', '1');
     mocks.saves = [save];
     const onResume = vi.fn();
     const { container, root } = render({ onStart: vi.fn(), onResume });
-    expect(container.textContent).toContain('PARTIES EN PAUSE');
-    expect(container.textContent).toContain('barrière 3/6');
-    expect(container.textContent).toContain('29 s');
-    expect(container.textContent).toContain('expire');
-    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'REPRENDRE')!.click());
+    const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    act(() => button('SAUVEGARDES').click());
+    expect(container.querySelector('.slots')).not.toBeNull();
+    expect(container.querySelector('[aria-label="barrière 3/6"]')).not.toBeNull();
+    expect(container.textContent).toContain('PRAIRIE');
+    expect(container.textContent).toContain('0:29');
+    expect(container.textContent).toContain('EXPIRE');
+    act(() => button('REPRENDRE').click());
     expect(onResume).toHaveBeenCalledWith('r_7f3a9c');
+    act(() => button('RETOUR').click());
+    expect(container.querySelector('.slots')).toBeNull();
+    expect(button('JOUER')).toBeDefined();
     act(() => root.unmount());
   });
 
@@ -80,7 +86,8 @@ describe('écran titre', () => {
     vi.stubEnv('VITE_PAUSE', '1');
     mocks.saves = [save];
     const { container, root } = render({ onStart: vi.fn() });
-    expect(container.textContent).toContain('PARTIES EN PAUSE');
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'SAUVEGARDES')!.click());
+    expect(container.textContent).toContain('PRAIRIE');
     expect(container.textContent).not.toContain('REPRENDRE');
     act(() => root.unmount());
   });

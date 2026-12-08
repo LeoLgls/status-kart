@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   requests: [] as { runId: string; questionId: string; lane: number }[],
   handle: { move: vi.fn(), pause: vi.fn(), unpause: vi.fn() },
   paused: [] as string[],
+  resumed: [] as string[],
 }));
 
 vi.mock('../race/Race', async () => {
@@ -28,10 +29,17 @@ vi.mock('../api/queries', async () => {
   const { useState } = await import('react');
   return {
     isApiError: () => false,
-    usePauseRun: () => ({
-      error: null,
-      isPending: false,
-      mutate: (runId: string, callbacks: { onSuccess: () => void }) => { mocks.paused.push(runId); callbacks.onSuccess(); },
+    usePauseRun: () => {
+      const [isSuccess, setSuccess] = useState(false);
+      return {
+        error: null, isPending: false, isSuccess,
+        mutate: (runId: string) => { mocks.paused.push(runId); setSuccess(true); },
+        reset: () => setSuccess(false),
+      };
+    },
+    useResumeRun: () => ({
+      error: null, isPending: false,
+      mutate: (runId: string, callbacks: { onSuccess: () => void }) => { mocks.resumed.push(runId); callbacks.onSuccess(); },
     }),
     useAnswer: () => {
       const [error, setError] = useState<unknown>(null);
@@ -65,6 +73,7 @@ afterEach(() => {
   mocks.events = null;
   mocks.requests.length = 0;
   mocks.paused.length = 0;
+  mocks.resumed.length = 0;
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   document.body.innerHTML = '';
@@ -117,7 +126,7 @@ describe('écran course', () => {
     act(() => root.unmount());
   });
 
-  it('PAUSE fige la course, sauvegarde avec pauseRun puis revient au titre', () => {
+  it('PAUSE fige la course et ouvre le menu ; SAUVEGARDER ET QUITTER revient au titre', () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     vi.stubEnv('VITE_PAUSE', '1');
     const container = document.createElement('div');
@@ -129,7 +138,30 @@ describe('écran course', () => {
     act(() => button.click());
     expect(mocks.handle.pause).toHaveBeenCalledOnce();
     expect(mocks.paused).toEqual(['r_test']);
+    expect(onPaused).not.toHaveBeenCalled();
+    const save = [...container.querySelectorAll('button')].find((b) => b.textContent === 'SAUVEGARDER ET QUITTER')!;
+    act(() => save.click());
     expect(onPaused).toHaveBeenCalledOnce();
+    act(() => root.unmount());
+  });
+
+  it('CONTINUER relance la partie avec resumeRun, puis le décompte', () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.stubEnv('VITE_PAUSE', '1');
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const onPaused = vi.fn();
+    act(() => root.render(<Course run={run} onArrive={vi.fn()} onDone={vi.fn()} onPaused={onPaused} />));
+    const button = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'PAUSE')!;
+    act(() => button().click());
+    const keep = [...container.querySelectorAll('button')].find((b) => b.textContent === 'CONTINUER')!;
+    act(() => keep.click());
+    expect(mocks.resumed).toEqual(['r_test']);
+    expect(mocks.handle.unpause).toHaveBeenCalledWith({ countdown: true });
+    expect(onPaused).not.toHaveBeenCalled();
+    expect(container.querySelector('.pausemenu')).toBeNull();
+    expect(button().disabled).toBe(false);
     act(() => root.unmount());
   });
 

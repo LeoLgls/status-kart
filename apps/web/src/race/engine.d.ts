@@ -31,7 +31,7 @@ export interface RaceHandle {
   verdict(index: number, correctLane: number): void;
   move(direction: -1 | 1): void;
   pause(): void;
-  unpause(): void;
+  unpause(opts?: { countdown?: boolean }): void;
   destroy(): void;
 }
 
