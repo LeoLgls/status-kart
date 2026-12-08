@@ -153,7 +153,7 @@ export interface components {
             level: number;
         };
         StartRunRequest: {
-            /** @description Numéro du niveau à jouer */
+            /** @description Numéro du niveau à jouer (niveau 1 disponible) */
             level: number;
         };
         Question: {
@@ -480,6 +480,7 @@ export interface operations {
             };
             401: components["responses"]["InvalidToken"];
             422: components["responses"]["ValidationError"];
+            502: components["responses"]["HubUnavailable"];
         };
     };
     answerQuestion: {
@@ -525,6 +526,7 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationError"];
+            502: components["responses"]["HubUnavailable"];
         };
     };
     pauseRun: {
@@ -580,6 +582,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            502: components["responses"]["HubUnavailable"];
         };
     };
     resumeRun: {
@@ -639,6 +642,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            502: components["responses"]["HubUnavailable"];
         };
     };
     finishRun: {

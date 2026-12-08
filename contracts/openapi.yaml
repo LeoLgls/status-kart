@@ -124,6 +124,7 @@ paths:
                   - { id: "q_6", situation: "La base de données est en maintenance, reviens plus tard.", lanes: ["400", "404", "503"] }
         "401": { $ref: "#/components/responses/InvalidToken" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "502": { $ref: "#/components/responses/HubUnavailable" }
   /api/runs/{runId}/answers:
     post:
       tags: [Course]
@@ -168,6 +169,7 @@ paths:
                 enPause:
                   value: { error: { code: RUN_PAUSED, message: "Cette partie est en pause : reprends-la d'abord" } }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "502": { $ref: "#/components/responses/HubUnavailable" }
   /api/runs/{runId}/pause:
     post:
       tags: [Course]
@@ -196,6 +198,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { error: { code: RUN_NOT_PAUSABLE, message: "Cette partie est déjà terminée" } }
+        "502": { $ref: "#/components/responses/HubUnavailable" }
   /api/runs/{runId}/resume:
     post:
       tags: [Course]
@@ -229,6 +232,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { error: { code: RUN_EXPIRED, message: "Cette sauvegarde a expiré (24 h)" } }
+        "502": { $ref: "#/components/responses/HubUnavailable" }
   /api/runs/{runId}/finish:
     post:
       tags: [Course]
@@ -300,12 +304,12 @@ components:
       required: [level]
       additionalProperties: false
       properties:
-        level: { type: integer, minimum: 1, maximum: 4, description: Numéro du niveau à jouer }
+        level: { type: integer, minimum: 1, maximum: 1, description: Numéro du niveau à jouer (niveau 1 disponible) }
     Question:
       type: object
       required: [id, situation, lanes]
       properties:
-        id: { type: string }
+        id: { type: string, pattern: "^q_[1-6]$" }
         situation: { type: string, description: La situation HTTP affichée au joueur }
         lanes:
           type: array
@@ -348,7 +352,7 @@ components:
       type: object
       required: [questionId, lane, verdict]
       properties:
-        questionId: { type: string }
+        questionId: { type: string, pattern: "^q_[1-6]$" }
         lane: { type: integer, minimum: 0, maximum: 2 }
         verdict: { $ref: "#/components/schemas/Verdict" }
     ResumedRun:
@@ -368,7 +372,7 @@ components:
       required: [questionId, lane]
       additionalProperties: false
       properties:
-        questionId: { type: string }
+        questionId: { type: string, pattern: "^q_[1-6]$" }
         lane: { type: integer, minimum: 0, maximum: 2, description: "0 = gauche, 1 = centre, 2 = droite" }
     Verdict:
       type: object
