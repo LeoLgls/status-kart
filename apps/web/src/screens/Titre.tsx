@@ -1,9 +1,11 @@
-// Écran titre : le pilote vient de getSession, « JOUER » lance startRun, et les parties en pause
-// (listRuns) se reprennent d'ici, depuis n'importe quel appareil.
+// Écran titre : le pilote vient de getSession, « JOUER » lance startRun, et « SAUVEGARDES » ouvre
+// le menu des parties en pause (listRuns), à reprendre depuis n'importe quel appareil.
+import { useState } from 'react';
 import type { Run } from '../api/client';
 import { usePausedRuns, useSession, useStartRun } from '../api/queries';
 import { pauseEnabled } from '../flags';
 import { ErrorBox } from './ErrorBox';
+import { Sauvegardes } from './Sauvegardes';
 
 type Props = {
   onStart: (run: Run) => void;
@@ -12,14 +14,17 @@ type Props = {
   resumeError?: unknown;
 };
 
-const hour = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-
 export function Titre({ onStart, onResume, resuming, resumeError }: Props) {
   const session = useSession();
   const start = useStartRun();
   const withPause = pauseEnabled();                    // flag VITE_PAUSE
   const saves = usePausedRuns(withPause && !!session.data);
+  const [slotsOpen, setSlotsOpen] = useState(false);
+  const count = withPause ? saves.data?.length ?? 0 : 0;
+
+  if (slotsOpen && count > 0) {
+    return <Sauvegardes saves={saves.data!} onResume={onResume} resuming={resuming} onBack={() => setSlotsOpen(false)} />;
+  }
 
   return (
     <main className="wrap">
@@ -33,28 +38,15 @@ export function Titre({ onStart, onResume, resuming, resumeError }: Props) {
           <li><b className="g">Bon code</b> : boost et turbo</li>
           <li><b className="r">Mauvais code</b> : carapace, turbo à zéro</li>
         </ul>
-        {withPause && saves.data && saves.data.length > 0 && (
-          <section className="saves" aria-label="Parties en pause">
-            <h2>PARTIES EN PAUSE</h2>
-            <ul>
-              {saves.data.map((s) => (
-                <li key={s.runId}>
-                  <span>
-                    <b>{s.circuit}</b> · barrière {s.answeredCount}/{s.total} · {(s.elapsedMs / 1000).toFixed(0)} s
-                    <small>expire {hour(s.expiresAt)}</small>
-                  </span>
-                  {onResume && <button className="alt" onClick={() => onResume(s.runId)} disabled={resuming}>REPRENDRE</button>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
         <ErrorBox error={session.error ?? start.error ?? resumeError} />
         {withPause && <ErrorBox error={saves.error} onRetry={() => { void saves.refetch(); }} />}
         {session.data && (
-          <button className="start" onClick={() => start.mutate(1, { onSuccess: onStart })} disabled={start.isPending}>
-            JOUER
-          </button>
+          <div className="menu">
+            <button className="start" onClick={() => start.mutate(1, { onSuccess: onStart })} disabled={start.isPending}>
+              JOUER
+            </button>
+            {count > 0 && <button className="start alt" onClick={() => setSlotsOpen(true)}>SAUVEGARDES</button>}
+          </div>
         )}
       </div>
     </main>
