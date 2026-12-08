@@ -30,6 +30,8 @@ Les tests de pause vérifient l'isolation des parties simulées, l'expiration et
 après pause ou reprise. Le bouton de reprise sera raccordé à l'application dans la partie suivante.
 Les sauvegardes MSW restent en mémoire de la page : elles disparaissent au rechargement. Si `startRun`
 n'est pas simulé, le mock initialise une partie externe sans ses réponses ni son temps antérieurs.
+`src/api/client.test.ts` vérifie le retrait du jeton de l'URL sans stockage navigateur, y compris
+pour un paramètre vide ou répété.
 
 ## Résultats
 
