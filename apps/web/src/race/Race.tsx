@@ -19,7 +19,7 @@ export const Race = forwardRef<Pick<RaceHandle, 'move' | 'pause' | 'unpause'>, P
   useImperativeHandle(ref, () => ({
     move: (d) => race.current?.move(d),
     pause: () => race.current?.pause(),
-    unpause: () => race.current?.unpause(),
+    unpause: (opts) => race.current?.unpause(opts),
   }), []);
 
   useEffect(() => {

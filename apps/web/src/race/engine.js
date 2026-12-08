@@ -536,7 +536,14 @@ export function createRace(canvas, sprites, { lanes, resume, onCount, onTick, on
     verdict,
     move,
     pause() { if (state !== 'paused') { before = state; state = 'paused'; } },
-    unpause() { if (state === 'paused') state = before; },
+    // Avec countdown, la course repart après le décompte, comme après resumeRun côté serveur.
+    unpause({ countdown = false } = {}) {
+      if (state !== 'paused') return;
+      if (countdown && (before === 'race' || before === 'countdown')) {
+        state = 'countdown'; countT = COUNTDOWN_S;
+        onCount?.(String(Math.ceil(COUNTDOWN_S - 0.5)));
+      } else state = before;
+    },
     destroy() { cancelAnimationFrame(raf); window.removeEventListener('keydown', onKey); },
   };
 }
