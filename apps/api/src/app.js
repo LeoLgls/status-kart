@@ -13,6 +13,13 @@ import {
 
 const app = express();
 app.use(express.json());
+// Corps JSON invalide : on répond en JSON au format du contrat plutôt que le 400 HTML d'Express.
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'Corps JSON invalide');
+  }
+  next(err);
+});
 
 const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
 const finishingRuns = new Set();
@@ -23,7 +30,7 @@ if (manifestErrors.length) throw new Error(`Manifeste invalide : ${manifestError
 app.get('/fsq-manifest.json', (req, res) => res.json(manifest));
 
 // Le fsq_token arrive dans Authorization: Bearer et n'est renvoyé qu'au hub.
-const tokenOf = (req) => (req.get('Authorization') ?? '').replace(/^Bearer\s+/i, '') || null;
+const tokenOf = (req) => /^Bearer\s+(\S+)$/i.exec((req.get('Authorization') ?? '').trim())?.[1] ?? null;
 const requireToken = (req, res, next) => {
   req.token = tokenOf(req);
   if (!req.token) return fail(res, 401, 'INVALID_TOKEN', 'Jeton absent : relance le jeu depuis le hub');
@@ -208,6 +215,16 @@ app.post('/api/runs/:runId/resume', requireToken, requirePlayer, (req, res) => {
     answers, elapsedMs: run.activeMs,
   });
 });
+
+// Méthode HTTP non prévue par le contrat sur une route connue : 405 + en-tête Allow.
+const methodNotAllowed = (methods) => (req, res) =>
+  res.set('Allow', methods).status(405).json({ error: { code: 'METHOD_NOT_ALLOWED', message: `Méthode autorisée : ${methods}` } });
+app.all('/api/session', methodNotAllowed('GET'));
+app.all('/api/runs', methodNotAllowed('GET, POST'));
+app.all('/api/runs/:runId/answers', methodNotAllowed('POST'));
+app.all('/api/runs/:runId/pause', methodNotAllowed('POST'));
+app.all('/api/runs/:runId/resume', methodNotAllowed('POST'));
+app.all('/api/runs/:runId/finish', methodNotAllowed('POST'));
 
 // Le build du front (apps/web/dist) est servi sur la même origine que /api : un seul service.
 // Toute autre URL en GET renvoie index.html, pour que le front gère ses propres écrans.
