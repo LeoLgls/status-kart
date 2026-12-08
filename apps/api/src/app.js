@@ -105,7 +105,11 @@ const summaryOf = (run) => ({
   pausedAt: run.status === 'paused' ? iso(run.pausedAt) : null,
   expiresAt: run.status === 'paused' ? iso(run.pausedAt + PAUSE_TTL_MS) : null,
 });
-const paused = (res, run) => false;
+const paused = (res, run) => {
+  if (run.status !== 'paused') return false;
+  fail(res, 409, 'RUN_PAUSED', "Cette partie est en pause : reprends-la d'abord");
+  return true;
+};
 
 // POST /api/runs/:runId/answers (answerQuestion)
 app.post('/api/runs/:runId/answers', requireToken, requirePlayer, (req, res) => {
@@ -134,7 +138,8 @@ app.post('/api/runs/:runId/finish', requireToken, requirePlayer, async (req, res
       ? 'Ce niveau est déjà terminé ou en cours de finalisation'
       : `Il reste ${missing} questions sans réponse`);
   }
-  const timeMs = Date.now() - run.startedAt;
+  const timeMs = run.playerId === null ? Date.now() - run.startedAt : elapsedMs(run);
+  log(run.runId, `fin : ${timeMs} ms de jeu, pauses exclues`);
   const correctCount = run.questions.filter((q) => run.answers
     .some((answer) => answer.questionId === q.id && answer.lane === q.answer)).length;
   const score = scoreFor(run.level, timeMs);
@@ -159,7 +164,7 @@ app.post('/api/runs/:runId/finish', requireToken, requirePlayer, async (req, res
 app.post('/api/runs/:runId/pause', requireToken, requirePlayer, (req, res) => {
   const run = findRun(req, res);
   if (!run) return;
-  if (run.playerId === null || run.status !== 'in_progress' || !pauseRun(run.runId)) {
+  if (run.playerId === null || run.status !== 'in_progress' || finishingRuns.has(run.runId) || !pauseRun(run.runId)) {
     return fail(res, 409, 'RUN_NOT_PAUSABLE', run.status === 'paused' ? 'Cette partie est déjà en pause' : 'Cette partie ne peut pas être mise en pause');
   }
   const saved = getRun(run.runId);
