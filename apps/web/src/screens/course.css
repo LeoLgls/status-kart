@@ -76,3 +76,6 @@
 @media (pointer: coarse) { .pad { display: grid; } }
 @media (max-width: 640px) { .qpanel { position: static; transform: none; width: auto; margin-top: 10px; } }
 @media (prefers-reduced-motion: reduce) { .chip, .qpanel, .toast { transition: none; } .finish { animation: none; } }
+
+.bar { justify-content: space-between; }
+.bar .pause { padding: 10px 16px; font-size: 11px; }

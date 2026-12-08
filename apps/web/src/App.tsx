@@ -17,9 +17,11 @@ export default function App() {
     const { run } = screen;
     return (
       <Course
+        key={run.runId}
         run={run}
         onArrive={() => finish.mutate(run.runId)}
         onDone={(misses) => setScreen({ name: 'fin', run, misses })}
+        onPaused={() => setScreen({ name: 'titre' })}
       />
     );
   }

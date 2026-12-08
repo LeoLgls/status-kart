@@ -9,13 +9,16 @@ import { Course } from './Course';
 const mocks = vi.hoisted(() => ({
   events: null as (RaceEvents & { verdicts: (number | null)[] }) | null,
   requests: [] as { runId: string; questionId: string; lane: number }[],
+  handle: { move: vi.fn(), pause: vi.fn(), unpause: vi.fn() },
+  paused: [] as string[],
 }));
 
 vi.mock('../race/Race', async () => {
   const { forwardRef } = await import('react');
   return {
-    Race: forwardRef<unknown, RaceEvents & { verdicts: (number | null)[] }>((props, _ref) => {
+    Race: forwardRef<unknown, RaceEvents & { verdicts: (number | null)[] }>((props, ref) => {
       mocks.events = props;
+      if (typeof ref === 'function') ref(mocks.handle); else if (ref) ref.current = mocks.handle;
       return null;
     }),
   };
@@ -25,6 +28,11 @@ vi.mock('../api/queries', async () => {
   const { useState } = await import('react');
   return {
     isApiError: () => false,
+    usePauseRun: () => ({
+      error: null,
+      isPending: false,
+      mutate: (runId: string, callbacks: { onSuccess: () => void }) => { mocks.paused.push(runId); callbacks.onSuccess(); },
+    }),
     useAnswer: () => {
       const [error, setError] = useState<unknown>(null);
       return {
@@ -56,6 +64,9 @@ afterEach(() => {
   vi.useRealTimers();
   mocks.events = null;
   mocks.requests.length = 0;
+  mocks.paused.length = 0;
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
   document.body.innerHTML = '';
 });
 
@@ -68,7 +79,7 @@ describe('écran course', () => {
     const root = createRoot(container);
     const onArrive = vi.fn();
     const onDone = vi.fn();
-    act(() => root.render(<Course run={run} onArrive={onArrive} onDone={onDone} />));
+    act(() => root.render(<Course run={run} onArrive={onArrive} onDone={onDone} onPaused={vi.fn()} />));
 
     expect(mocks.events).not.toBeNull();
     act(() => {
@@ -93,6 +104,45 @@ describe('écran course', () => {
     expect(onDone).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(2500));
     expect(onDone).toHaveBeenCalledWith([{ code: '404', situation: 'Ressource absente' }]);
+    act(() => root.unmount());
+  });
+
+  it("sans le flag VITE_PAUSE, pas de bouton Pause (front d'avant)", () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<Course run={run} onArrive={vi.fn()} onDone={vi.fn()} onPaused={vi.fn()} />));
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'PAUSE')).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it('PAUSE fige la course, sauvegarde avec pauseRun puis revient au titre', () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.stubEnv('VITE_PAUSE', '1');
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const onPaused = vi.fn();
+    act(() => root.render(<Course run={run} onArrive={vi.fn()} onDone={vi.fn()} onPaused={onPaused} />));
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'PAUSE')!;
+    act(() => button.click());
+    expect(mocks.handle.pause).toHaveBeenCalledOnce();
+    expect(mocks.paused).toEqual(['r_test']);
+    expect(onPaused).toHaveBeenCalledOnce();
+    act(() => root.unmount());
+  });
+
+  it('pas de pause tant que le verdict du couloir verrouillé est attendu', () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.stubEnv('VITE_PAUSE', '1');
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<Course run={run} onArrive={vi.fn()} onDone={vi.fn()} onPaused={vi.fn()} />));
+    act(() => { mocks.events?.onQuestion?.(0); mocks.events?.onLock?.(0, 1); });
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'PAUSE')!;
+    expect(button.disabled).toBe(true);
     act(() => root.unmount());
   });
 });

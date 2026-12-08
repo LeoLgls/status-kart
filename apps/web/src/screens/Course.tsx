@@ -3,9 +3,10 @@
 // directement dans le DOM à chaque image (onTick), sans re-rendre React.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Run, Verdict } from '../api/client';
-import { useAnswer } from '../api/queries';
+import { useAnswer, usePauseRun } from '../api/queries';
 import { Race } from '../race/Race';
 import { TURBO_MAX, TURBO_STEP, VERDICT_S } from '../race/engine';
+import { pauseEnabled } from '../flags';
 import { ErrorBox } from './ErrorBox';
 import type { Miss } from './Resultats';
 import './course.css';
@@ -18,10 +19,12 @@ type Props = {
   run: Run;
   onArrive: () => void;               // passage de la ligne : finishRun part tout de suite
   onDone: (misses: Miss[]) => void;   // après la bannière « ARRIVEE ! »
+  onPaused: () => void;               // partie sauvegardée par pauseRun : retour à l'écran titre
 };
 
-export function Course({ run, onArrive, onDone }: Props) {
+export function Course({ run, onArrive, onDone, onPaused }: Props) {
   const answer = useAnswer();
+  const pause = usePauseRun();
   const lanes = useMemo(() => run.questions.map((q) => q.lanes), [run]);
   const [verdicts, setVerdicts] = useState<(Verdict | null)[]>(() => run.questions.map(() => null));
   const [current, setCurrent] = useState<number | null>(null);
@@ -37,10 +40,18 @@ export function Course({ run, onArrive, onDone }: Props) {
   const misses = useRef<Miss[]>([]);
   const speedEl = useRef<HTMLSpanElement>(null);
   const timeEl = useRef<HTMLSpanElement>(null);
-  const race = useRef<{ move: (d: -1 | 1) => void }>(null);
+  const race = useRef<{ move: (d: -1 | 1) => void; pause: () => void; unpause: () => void }>(null);
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
+
+  // Pause : le moteur s'arrête net, puis pauseRun sauvegarde la partie côté serveur.
+  // Pas de pause entre le verrouillage et le verdict : la réponse est en route vers le back.
+  const waitingVerdict = locked !== null && settled === null;
+  function doPause() {
+    race.current?.pause();
+    pause.mutate(run.runId, { onSuccess: onPaused, onError: () => race.current?.unpause() });
+  }
 
   function send(index: number, chosen: number) {
     setFailed(null);
@@ -74,7 +85,12 @@ export function Course({ run, onArrive, onDone }: Props) {
 
   return (
     <main className="wrap">
-      <div className="bar"><span><kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> pour changer de couloir</span></div>
+      <div className="bar">
+        <span><kbd>←</kbd> <kbd>→</kbd> ou <kbd>Q</kbd> <kbd>D</kbd> pour changer de couloir</span>
+        {pauseEnabled() && (
+          <button className="alt pause" onClick={doPause} disabled={finished || waitingVerdict || pause.isPending}>PAUSE</button>
+        )}
+      </div>
       <div className="game">
         <div className="stage">
           <Race
@@ -128,6 +144,7 @@ export function Course({ run, onArrive, onDone }: Props) {
         </div>
       </div>
       <ErrorBox error={failed && answer.error} onRetry={failed ? () => send(failed.index, failed.lane) : undefined} />
+      <ErrorBox error={pause.error} />
       <div className="pad">
         <button aria-label="Couloir de gauche" onClick={() => race.current?.move(-1)}>◀</button>
         <button aria-label="Couloir de droite" onClick={() => race.current?.move(1)}>▶</button>

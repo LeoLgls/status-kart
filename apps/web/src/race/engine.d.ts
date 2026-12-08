@@ -9,8 +9,15 @@ export interface LevelConfig {
   arcs: [number, number][][];
 }
 
+// Reprise d'une partie : couloir choisi et bon couloir de chaque barrière déjà passée, temps déjà joué.
+export interface RaceResume {
+  answered: { lane: number; correctLane: number }[];
+  elapsedMs: number;
+}
+
 export interface RaceEvents {
   lanes: string[][];
+  resume?: RaceResume;
   onCount?: (label: string | null) => void;
   onTick?: (speedKmh: number, timeS: number) => void;
   onLane?: (lane: number) => void;
@@ -23,6 +30,8 @@ export interface RaceEvents {
 export interface RaceHandle {
   verdict(index: number, correctLane: number): void;
   move(direction: -1 | 1): void;
+  pause(): void;
+  unpause(): void;
   destroy(): void;
 }
 
