@@ -103,6 +103,9 @@ export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
   const q = current === null ? null : run.questions[current];
   const v = current === null ? null : verdicts[current];
   const turbo = Math.min(combo, TURBO_MAX);
+  // Pendant le décompte d'une reprise, le HUD montre déjà la barrière suivante et le temps joué.
+  const qNumber = current !== null ? current + 1
+    : resumed ? Math.min(resumed.answers.length + 1, run.questions.length) : 0;
   const lockline = settled === null
     ? (locked === null ? 'CHOISIS TON COULOIR AVANT LA BARRIERE' : 'COULOIR VERROUILLE')
     : (settled ? 'BON COULOIR' : `LE BON CODE : ${v?.code ?? ''}`);
@@ -144,9 +147,9 @@ export function Course({ run, resumed, onArrive, onDone, onPaused }: Props) {
             <div className="combo">{combo > 0 ? `+${Math.round(TURBO_STEP * 100 * turbo)} % · COMBO ${combo}` : ' '}</div>
           </div>
           <div className="hud r">
-            <div>NIV <span className="k">1</span> · Q <span className="k">{current === null ? 0 : current + 1}/{run.questions.length}</span></div>
+            <div>NIV <span className="k">1</span> · Q <span className="k">{qNumber}/{run.questions.length}</span></div>
             <div><span className="k" ref={speedEl}>0</span> KM/H</div>
-            <div>TEMPS <span className="k" ref={timeEl}>0:00.0</span></div>
+            <div>TEMPS <span className="k" ref={timeEl}>{fmtTime((resumed?.elapsedMs ?? 0) / 1000)}</span></div>
           </div>
           <div className={`toast ${toast ? `show ${toast.kind}` : ''}`}>
             <div className="big">{toast?.big}</div>
