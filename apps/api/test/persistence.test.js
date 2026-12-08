@@ -47,7 +47,7 @@ const startBack = async () => {
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
   try {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 300; attempt++) {   // jusqu'à 15 s : les autres fichiers de test tournent en même temps
       if (child.exitCode !== null) throw new Error(`Back arrêté avant son démarrage (${child.exitCode}) : ${stderr}`);
       try {
         const response = await fetch(`http://127.0.0.1:${port}/fsq-manifest.json`);
