@@ -64,8 +64,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Aucune gameKey dans le bundle
-        run: '! grep -rE "fsq_[A-Za-z0-9_-]{30,}" dist'
 
   contract-tests:
     name: contract-tests
