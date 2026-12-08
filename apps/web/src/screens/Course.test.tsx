@@ -145,4 +145,21 @@ describe('écran course', () => {
     expect(button.disabled).toBe(true);
     act(() => root.unmount());
   });
+
+  it('une partie reprise garde ses verdicts et repart à la barrière suivante', () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const two: Run = { ...run, questions: [...run.questions, { id: 'q_2', situation: 'Tout va bien', lanes: ['200', '404', '500'] }] };
+    const resumed = {
+      answers: [{ questionId: 'q_1', lane: 2, verdict: { correct: true, correctLane: 2, code: '404', name: 'Not Found', explanation: 'Absente' } }],
+      elapsedMs: 12000,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<Course run={two} resumed={resumed} onArrive={vi.fn()} onDone={vi.fn()} onPaused={vi.fn()} />));
+    expect(mocks.events?.verdicts).toEqual([2, null]);
+    expect(mocks.events?.resume).toEqual({ answered: [{ lane: 2, correctLane: 2 }], elapsedMs: 12000 });
+    expect(container.textContent).toContain('COMBO 1');
+    act(() => root.unmount());
+  });
 });
