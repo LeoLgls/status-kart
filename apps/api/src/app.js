@@ -10,11 +10,18 @@ import { manifest, validateManifest } from './manifest.js';
 import {
   PAUSE_TTL_MS, elapsedMs, finishRun, getRun, hashToken, isExpired, listRuns, pauseRun, resumeRun, saveAnswer, saveRun,
 } from './database.js';
+import {
+  answerBody, formatTokenCookie, listRunsQuery, parseCookieToken, runIdSchema, startRunBody,
+} from './validation.js';
 
 const app = express();
-app.use(express.json());
-// Corps JSON invalide : on répond en JSON au format du contrat plutôt que le 400 HTML d'Express.
+app.disable('x-powered-by');
+app.use(express.json({ limit: '16kb' }));
+// Corps JSON invalide ou trop volumineux : réponse JSON au format du contrat, sans pile d'erreur.
 app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large') {
+    return fail(res, 413, 'PAYLOAD_TOO_LARGE', 'Corps de requête trop volumineux (16 ko max)');
+  }
   if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
     return fail(res, 422, 'VALIDATION_ERROR', 'Corps JSON invalide');
   }
@@ -29,8 +36,14 @@ const manifestErrors = validateManifest();
 if (manifestErrors.length) throw new Error(`Manifeste invalide : ${manifestErrors.join(', ')}`);
 app.get('/fsq-manifest.json', (req, res) => res.json(manifest));
 
-// Le fsq_token arrive dans Authorization: Bearer et n'est renvoyé qu'au hub.
-const tokenOf = (req) => /^Bearer\s+(\S+)$/i.exec((req.get('Authorization') ?? '').trim())?.[1] ?? null;
+// Le fsq_token arrive dans Authorization: Bearer ou le cookie HttpOnly, et n'est renvoyé qu'au hub.
+const tokenOf = (req) => {
+  const auth = req.get('Authorization');
+  if (auth !== undefined) return /^Bearer\s+(\S+)$/i.exec(auth.trim())?.[1] ?? null;
+  return parseCookieToken(req.get('Cookie'));
+};
+const isHttps = (req) => req.secure || req.get('x-forwarded-proto') === 'https' || (process.env.PUBLIC_URL ?? '').startsWith('https://');
+const setTokenCookie = (req, res, token) => res.append('Set-Cookie', formatTokenCookie(token, isHttps(req)));
 const requireToken = (req, res, next) => {
   req.token = tokenOf(req);
   if (!req.token) return fail(res, 401, 'INVALID_TOKEN', 'Jeton absent : relance le jeu depuis le hub');
@@ -43,12 +56,30 @@ const hubFailure = (res, err) => {
 };
 
 // Une partie appartient au joueur (playerId du hub), pas au jeton : on la reprend depuis un autre
-// appareil, avec un autre jeton. Le playerId de chaque jeton est gardé en mémoire (un appel /me par jeton).
+// appareil, avec un autre jeton. Le cache associe le hash du jeton au playerId (TTL 5 min, taille bornée).
+const PLAYER_CACHE_TTL_MS = 5 * 60 * 1000;
+const PLAYER_CACHE_MAX = 1000;
 const players = new Map();
+const getCachedPlayer = (token) => {
+  const key = hashToken(token);
+  const entry = players.get(key);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) { players.delete(key); return null; }
+  return entry.playerId;
+};
+const setCachedPlayer = (token, playerId) => {
+  const key = hashToken(token);
+  if (!players.has(key) && players.size >= PLAYER_CACHE_MAX) players.delete(players.keys().next().value);
+  players.set(key, { playerId, expiresAt: Date.now() + PLAYER_CACHE_TTL_MS });
+};
 const requirePlayer = async (req, res, next) => {
   try {
-    if (!players.has(req.token)) players.set(req.token, (await getMe(req.token)).playerId);
-    req.playerId = players.get(req.token);
+    let playerId = getCachedPlayer(req.token);
+    if (!playerId) {
+      playerId = (await getMe(req.token)).playerId;
+      setCachedPlayer(req.token, playerId);
+    }
+    req.playerId = playerId;
     next();
   } catch (err) {
     hubFailure(res, err);
@@ -59,7 +90,8 @@ const requirePlayer = async (req, res, next) => {
 app.get('/api/session', requireToken, async (req, res) => {
   try {
     const player = await getMe(req.token);
-    players.set(req.token, player.playerId);
+    setCachedPlayer(req.token, player.playerId);
+    setTokenCookie(req, res, req.token);
     res.json(player);
   } catch (err) {
     hubFailure(res, err);
@@ -68,10 +100,11 @@ app.get('/api/session', requireToken, async (req, res) => {
 
 // POST /api/runs (startRun) : six questions sans les réponses
 app.post('/api/runs', requireToken, requirePlayer, (req, res) => {
-  const { level, ...rest } = req.body ?? {};
-  if (!Number.isInteger(level) || level < 1 || level > 4 || Object.keys(rest).length) {
-    return fail(res, 422, 'VALIDATION_ERROR', 'level : entier entre 1 et 4 attendu');
+  const parsed = startRunBody.safeParse(req.body);
+  if (!parsed.success) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'level : entier 1 attendu');
   }
+  const { level } = parsed.data;
   const cfg = LEVELS[level];
   if (!cfg) return fail(res, 422, 'VALIDATION_ERROR', `Le niveau ${level} n'est pas encore disponible`);
   const runId = `r_${randomBytes(3).toString('hex')}`;
@@ -91,6 +124,10 @@ app.post('/api/runs', requireToken, requirePlayer, (req, res) => {
 // à son jeton ; une partie v0.2 appartient au joueur. Le journal dit lequel des deux est utilisé.
 const log = (runId, message) => console.info(`[parties] ${runId} : ${message}`);
 const findRun = (req, res) => {
+  if (!runIdSchema.safeParse(req.params.runId).success) {
+    fail(res, 404, 'RUN_NOT_FOUND', 'Aucun niveau en cours avec cet identifiant');
+    return null;
+  }
   const run = getRun(req.params.runId);
   const legacy = run && run.playerId === null;
   const mine = run && (legacy ? run.tokenHash === hashToken(req.token) : run.playerId === req.playerId);
@@ -122,9 +159,13 @@ const paused = (res, run) => {
 app.post('/api/runs/:runId/answers', requireToken, requirePlayer, (req, res) => {
   const run = findRun(req, res);
   if (!run || paused(res, run)) return;
-  const { questionId, lane, ...rest } = req.body ?? {};
+  const parsed = answerBody.safeParse(req.body);
+  if (!parsed.success) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'questionId connu et lane entier entre 0 et 2 attendus');
+  }
+  const { questionId, lane } = parsed.data;
   const q = run.questions.find((x) => x.id === questionId);
-  if (!q || !Number.isInteger(lane) || lane < 0 || lane > 2 || Object.keys(rest).length) {
+  if (!q) {
     return fail(res, 422, 'VALIDATION_ERROR', 'questionId connu et lane entier entre 0 et 2 attendus');
   }
   if (run.answers.some((answer) => answer.questionId === questionId)) {
@@ -181,10 +222,11 @@ app.post('/api/runs/:runId/pause', requireToken, requirePlayer, (req, res) => {
 
 // GET /api/runs (listRuns) : les parties du joueur, tous appareils ; status=paused garde les sauvegardes valides.
 app.get('/api/runs', requireToken, requirePlayer, (req, res) => {
-  const { status, ...rest } = req.query;
-  if (Object.keys(rest).length || (status !== undefined && !['in_progress', 'paused', 'finished'].includes(status))) {
+  const parsed = listRunsQuery.safeParse(req.query);
+  if (!parsed.success) {
     return fail(res, 422, 'VALIDATION_ERROR', 'status : in_progress, paused ou finished');
   }
+  const { status } = parsed.data;
   const runs = listRuns(req.playerId).filter((run) => (!status || run.status === status) && !isExpired(run));
   res.json(runs.map(summaryOf));
 });
@@ -227,11 +269,26 @@ app.all('/api/runs/:runId/resume', methodNotAllowed('POST'));
 app.all('/api/runs/:runId/finish', methodNotAllowed('POST'));
 
 // Le build du front (apps/web/dist) est servi sur la même origine que /api : un seul service.
+// Si fsq_token arrive dans l'URL, le back le déplace en cookie HttpOnly puis redirige sans le jeton.
 // Toute autre URL en GET renvoie index.html, pour que le front gère ses propres écrans.
 const webDist = process.env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url));
 if (existsSync(webDist)) {
+  app.get(/^\/(?!api\/|fsq-manifest\.json$).*/, (req, res, next) => {
+    const token = typeof req.query.fsq_token === 'string' && /^\S+$/.test(req.query.fsq_token) ? req.query.fsq_token : null;
+    if (!token) return next();
+    setTokenCookie(req, res, token);
+    const clean = new URL(req.originalUrl, 'http://localhost');
+    clean.searchParams.delete('fsq_token');
+    return res.redirect(302, `${clean.pathname}${clean.search}`);
+  });
   app.use(express.static(webDist));
   app.get(/^\/(?!api\/|fsq-manifest\.json$).*/, (req, res) => res.sendFile('index.html', { root: webDist }));
 }
+
+// Dernier filet : aucune trace de pile ni détail interne ne sort vers le client.
+app.use((err, req, res, _next) => {
+  console.error('Erreur interne :', err);
+  fail(res, 500, 'INTERNAL_ERROR', 'Erreur interne du serveur');
+});
 
 export default app;
