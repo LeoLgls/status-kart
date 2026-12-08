@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,13 @@ import { fileURLToPath } from 'node:url';
 const apiDir = fileURLToPath(new URL('..', import.meta.url));
 const tempDir = mkdtempSync(join(tmpdir(), 'status-kart-sqlite-'));
 const databasePath = join(tempDir, 'runs.sqlite');
+// Faux hub : startRun demande au hub qui joue (une partie appartient au joueur).
+const hub = createHttpServer((req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify({ playerId: 'p_42', pseudo: 'Neo', level: 7 }));
+});
+let hubUrl;
+
 const serverScript = `
   import app from './src/app.js';
   const server = app.listen(Number(process.env.PORT), '127.0.0.1');
@@ -33,7 +41,7 @@ const startBack = async () => {
 
   const child = spawn(process.execPath, ['--input-type=module', '-e', serverScript], {
     cwd: apiDir,
-    env: { ...process.env, DATABASE_PATH: databasePath, HUB_URL: 'http://127.0.0.1:1', PORT: String(port) },
+    env: { ...process.env, DATABASE_PATH: databasePath, HUB_URL: hubUrl, PORT: String(port) },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
   let stderr = '';
@@ -58,6 +66,9 @@ const startBack = async () => {
 
 test('une partie et ses réponses survivent au redémarrage du back', async () => {
   const children = [];
+  hub.listen(0, '127.0.0.1');
+  await once(hub, 'listening');
+  hubUrl = `http://127.0.0.1:${hub.address().port}`;
   try {
     let back = await startBack();
     children.push(back.child);
@@ -95,6 +106,7 @@ test('une partie et ses réponses survivent au redémarrage du back', async () =
     for (const child of children) {
       if (child.exitCode === null) await stopBack(child);
     }
+    hub.close();
     rmSync(tempDir, { recursive: true, force: true });
   }
 });

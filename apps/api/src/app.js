@@ -5,9 +5,11 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getMe, postScore, HubError } from './hub.js';
-import { LEVELS, NAMES, scoreFor, shuffle } from './questions.js';
+import { COUNTDOWN_MS, LEVELS, NAMES, scoreFor, shuffle } from './questions.js';
 import { manifest, validateManifest } from './manifest.js';
-import { finishRun, getRun, saveAnswer, saveRun } from './database.js';
+import {
+  PAUSE_TTL_MS, elapsedMs, finishRun, getRun, hashToken, isExpired, listRuns, pauseRun, resumeRun, saveAnswer, saveRun,
+} from './database.js';
 
 const app = express();
 app.use(express.json());
@@ -33,17 +35,32 @@ const hubFailure = (res, err) => {
   return fail(res, 502, 'HUB_UNAVAILABLE', 'Le hub ne répond pas, réessaie dans un instant');
 };
 
+// Une partie appartient au joueur (playerId du hub), pas au jeton : on la reprend depuis un autre
+// appareil, avec un autre jeton. Le playerId de chaque jeton est gardé en mémoire (un appel /me par jeton).
+const players = new Map();
+const requirePlayer = async (req, res, next) => {
+  try {
+    if (!players.has(req.token)) players.set(req.token, (await getMe(req.token)).playerId);
+    req.playerId = players.get(req.token);
+    next();
+  } catch (err) {
+    hubFailure(res, err);
+  }
+};
+
 // GET /api/session (getSession)
 app.get('/api/session', requireToken, async (req, res) => {
   try {
-    res.json(await getMe(req.token));
+    const player = await getMe(req.token);
+    players.set(req.token, player.playerId);
+    res.json(player);
   } catch (err) {
     hubFailure(res, err);
   }
 });
 
 // POST /api/runs (startRun) : six questions sans les réponses
-app.post('/api/runs', requireToken, (req, res) => {
+app.post('/api/runs', requireToken, requirePlayer, (req, res) => {
   const { level, ...rest } = req.body ?? {};
   if (!Number.isInteger(level) || level < 1 || level > 4 || Object.keys(rest).length) {
     return fail(res, 422, 'VALIDATION_ERROR', 'level : entier entre 1 et 4 attendu');
@@ -55,23 +72,45 @@ app.post('/api/runs', requireToken, (req, res) => {
     const lanes = shuffle([q.a, ...q.o]);
     return { id: `q_${i + 1}`, situation: q.s, lanes, answer: lanes.indexOf(q.a), code: q.a, explanation: q.e };
   });
-  saveRun({ runId, token: req.token, level, startedAt: Date.now(), questions });
+  saveRun({ runId, token: req.token, playerId: req.playerId, level, startedAt: Date.now(), questions });
+  log(runId, `partie démarrée (v0.2, joueur ${req.playerId})`);
   res.status(201).json({
-    runId, level, circuit: cfg.circuit,
+    runId, level, circuit: cfg.circuit, status: 'in_progress',
     questions: questions.map(({ id, situation, lanes }) => ({ id, situation, lanes })),
   });
 });
 
+// Ancien et nouveau comportement : une partie créée avant la v0.2 n'a pas de joueur, elle reste liée
+// à son jeton ; une partie v0.2 appartient au joueur. Le journal dit lequel des deux est utilisé.
+const log = (runId, message) => console.info(`[parties] ${runId} : ${message}`);
 const findRun = (req, res) => {
-  const run = getRun(req.params.runId, req.token);
-  if (!run) { fail(res, 404, 'RUN_NOT_FOUND', 'Aucun niveau en cours avec cet identifiant'); return null; }
+  const run = getRun(req.params.runId);
+  const legacy = run && run.playerId === null;
+  const mine = run && (legacy ? run.tokenHash === hashToken(req.token) : run.playerId === req.playerId);
+  if (!mine) { fail(res, 404, 'RUN_NOT_FOUND', 'Aucun niveau en cours avec cet identifiant'); return null; }
+  if (legacy) log(run.runId, 'ancienne partie (v0.1, liée au jeton, sans pause possible)');
   return run;
 };
 
+const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
+// RunSummary du contrat : la partie sans ses questions.
+const summaryOf = (run) => ({
+  runId: run.runId,
+  level: run.level,
+  circuit: LEVELS[run.level].circuit,
+  status: run.status,
+  answeredCount: run.answers.length,
+  total: run.questions.length,
+  elapsedMs: elapsedMs(run),
+  pausedAt: run.status === 'paused' ? iso(run.pausedAt) : null,
+  expiresAt: run.status === 'paused' ? iso(run.pausedAt + PAUSE_TTL_MS) : null,
+});
+const paused = (res, run) => false;
+
 // POST /api/runs/:runId/answers (answerQuestion)
-app.post('/api/runs/:runId/answers', requireToken, (req, res) => {
+app.post('/api/runs/:runId/answers', requireToken, requirePlayer, (req, res) => {
   const run = findRun(req, res);
-  if (!run) return;
+  if (!run || paused(res, run)) return;
   const { questionId, lane, ...rest } = req.body ?? {};
   const q = run.questions.find((x) => x.id === questionId);
   if (!q || !Number.isInteger(lane) || lane < 0 || lane > 2 || Object.keys(rest).length) {
@@ -85,9 +124,9 @@ app.post('/api/runs/:runId/answers', requireToken, (req, res) => {
 });
 
 // POST /api/runs/:runId/finish (finishRun) : score calculé ici, puis envoyé au hub
-app.post('/api/runs/:runId/finish', requireToken, async (req, res, next) => {
+app.post('/api/runs/:runId/finish', requireToken, requirePlayer, async (req, res, next) => {
   const run = findRun(req, res);
-  if (!run) return;
+  if (!run || paused(res, run)) return;
   const { runId } = req.params;
   const missing = run.questions.length - run.answers.length;
   if (run.finished || finishingRuns.has(runId) || missing > 0) {
@@ -103,7 +142,7 @@ app.post('/api/runs/:runId/finish', requireToken, async (req, res, next) => {
   try {
     let hub;
     try {
-      hub = await postScore(run.token, { level: run.level, score, durationMs: timeMs });
+      hub = await postScore(req.token, { level: run.level, score, durationMs: timeMs });
     } catch (err) {
       return hubFailure(res, err);
     }
@@ -115,6 +154,19 @@ app.post('/api/runs/:runId/finish', requireToken, async (req, res, next) => {
     finishingRuns.delete(runId);
   }
 });
+
+// POST /api/runs/:runId/pause (pauseRun) : sauvegarde la partie, le chrono du back s'arrête.
+app.post('/api/runs/:runId/pause', requireToken, requirePlayer, (req, res) => {
+  const run = findRun(req, res);
+  if (!run) return;
+  if (run.playerId === null || run.status !== 'in_progress' || !pauseRun(run.runId)) {
+    return fail(res, 409, 'RUN_NOT_PAUSABLE', run.status === 'paused' ? 'Cette partie est déjà en pause' : 'Cette partie ne peut pas être mise en pause');
+  }
+  const saved = getRun(run.runId);
+  log(run.runId, `mise en pause (v0.2) après ${saved.answers.length} barrière(s), sauvegarde jusqu'au ${new Date(saved.pausedAt + PAUSE_TTL_MS).toISOString()}`);
+  res.json(summaryOf(saved));
+});
+
 
 // Le build du front (apps/web/dist) est servi sur la même origine que /api : un seul service.
 // Toute autre URL en GET renvoie index.html, pour que le front gère ses propres écrans.
