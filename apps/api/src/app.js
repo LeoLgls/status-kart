@@ -13,9 +13,11 @@ import {
 import {
   answerBody, formatTokenCookie, listRunsQuery, parseCookieToken, runIdSchema, startRunBody,
 } from './validation.js';
+import { applySecurity } from './securite.js';
 
 const app = express();
 app.disable('x-powered-by');
+applySecurity(app);
 app.use(express.json({ limit: '16kb' }));
 // Corps JSON invalide ou trop volumineux : réponse JSON au format du contrat, sans pile d'erreur.
 app.use((err, req, res, next) => {

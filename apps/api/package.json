@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "check:manifest": "node src/check-manifest.js",
     "demo": "node src/demo.js",
-    "typecheck": "node --check src/app.js && node --check src/server.js && node --check src/hub.js && node --check src/hub-simule.js && node --check src/manifest.js && node --check src/questions.js && node --check src/database.js && node --check src/validation.js",
+    "typecheck": "node --check src/app.js && node --check src/server.js && node --check src/hub.js && node --check src/hub-simule.js && node --check src/manifest.js && node --check src/questions.js && node --check src/database.js && node --check src/validation.js && node --check src/securite.js",
     "test": "node --test",
     "build": "node -e \"console.log('api : rien à compiler')\""
   },
@@ -17,7 +17,10 @@
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.6",
     "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "yaml": "^2.6.1",
     "zod": "^4.6.7"
   },
