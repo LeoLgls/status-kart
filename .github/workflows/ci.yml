@@ -1,5 +1,5 @@
-# CI de Status Kart : le contrat d'abord, puis le front et le back.
-# Les trois jobs (contrat, web, api) sont les statuts requis par la protection de main.
+# CI de Status Kart : le contrat d'abord, puis le front, le back et les tests de contrat.
+# Les quatre jobs (contrat, web, api, contract-tests) sont les statuts requis par la protection de main.
 name: ci
 
 on:
@@ -62,3 +62,50 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  contract-tests:
+    name: contract-tests
+    needs: [contrat, api]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer le back et Schemathesis
+        run: |
+          npm --prefix apps/api ci
+          pip install schemathesis
+      - name: Schemathesis sur le hub simulé et le back
+        env:
+          HUB_PORT: "4010"
+          HUB_URL: "http://127.0.0.1:4010"
+          HUB_VALID_TOKEN: "jeton-ci"
+          FSQ_GAME_KEY: "cle-ci"
+          PORT: "4000"
+          DATABASE_PATH: "/tmp/status-kart-contract.sqlite"
+          WEB_DIST: "/tmp/status-kart-no-dist"
+        run: |
+          node apps/api/src/hub-simule.js &
+          HUB_PID=$!
+          node apps/api/src/server.js &
+          BACK_PID=$!
+          trap 'kill $HUB_PID $BACK_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:4010/api/v1/me && curl -fsS http://127.0.0.1:4000/fsq-manifest.json >/dev/null && break
+            sleep 0.5
+          done
+          schemathesis run contracts/integration-v1.yaml \
+            --url http://127.0.0.1:4010 \
+            -H "Authorization: Bearer $HUB_VALID_TOKEN" \
+            -H "X-Game-Key: $FSQ_GAME_KEY" \
+            --seed 42 --max-examples 30
+          schemathesis run contracts/openapi.yaml \
+            --url http://127.0.0.1:4000 \
+            -H "Authorization: Bearer $HUB_VALID_TOKEN" \
+            --seed 42 --max-examples 30
